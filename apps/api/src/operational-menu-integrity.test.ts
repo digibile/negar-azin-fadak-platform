@@ -170,12 +170,31 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
   from menu_items c join menu_items p on p.id=c.parent_id
   where c.menu_key like 'panel-%' and c.is_active=true and p.menu_key=any($1)
   order by p.sort_order,c.sort_order,c.id`,[panelKeys])).rows;
- assert.equal(children.length,144,"all 144 functional child routes must be persisted in menu_items");
+ assert.equal(children.length,148,"all 148 functional child routes must be persisted in menu_items");
  for(const child of children){
   assert.ok(child.title.trim(),`empty menu title: ${child.menu_key}`);
   assert.ok(child.path.startsWith("/"),`menu route must be an internal path: ${child.menu_key}`);
   assert.ok(typeof child.permission==="string"&&/^modules:[a-z0-9-]+:read$/.test(child.permission),`child must declare a valid read permission: ${child.menu_key}`);
  }
+ const routeByKey=new Map(children.map((child:any)=>[child.menu_key,child.path]));
+ const expectedTabs:Record<string,string>={
+  "panel-05-child-01":"/modules/?code=05-smart-calendar&tab=smart-calendar-1",
+  "panel-05-child-02":"/modules/?code=05-smart-calendar&tab=smart-calendar-3",
+  "panel-05-child-03":"/modules/?code=05-smart-calendar&tab=smart-calendar-2",
+  "panel-05-child-04":"/modules/?code=05-smart-calendar&tab=smart-calendar-4",
+  "panel-05-child-05":"/modules/?code=05-smart-calendar&tab=smart-calendar-5",
+  "panel-06-child-01":"/modules/?code=06-business-rules&tab=business-rules-1",
+  "panel-06-child-02":"/modules/?code=06-business-rules&tab=business-rules-2",
+  "panel-06-child-03":"/modules/?code=06-business-rules&tab=business-rules-3",
+  "panel-06-child-04":"/modules/?code=06-business-rules&tab=business-rules-4",
+  "panel-06-child-05":"/modules/?code=06-business-rules&tab=business-rules-5",
+  "panel-07-child-01":"/modules/?code=07-sla&tab=sla-1",
+  "panel-07-child-02":"/modules/?code=07-sla&tab=sla-2",
+  "panel-07-child-03":"/modules/?code=07-sla&tab=sla-3",
+  "panel-07-child-04":"/modules/?code=07-sla&tab=sla-5",
+  "panel-07-child-05":"/modules/?code=07-sla&tab=sla-4"
+ };
+ for(const [key,route] of Object.entries(expectedTabs))assert.equal(routeByKey.get(key),route,`menu destination must open its own implemented workspace tab: ${key}`);
  const counts=new Map<string,number>();
  for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
  for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
