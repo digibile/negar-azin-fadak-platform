@@ -140,7 +140,9 @@ if(!sidebar.includes("function flattenTitles(nodes:MenuNode[])")||!sidebar.inclu
 const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
 const workflowDir=path.join(root,".github/workflows");
 const workflowFiles=fs.readdirSync(workflowDir).filter(name=>/\.ya?ml$/i.test(name));
-const deploymentWorkflows=workflowFiles.filter(name=>/^deploy-.*\\.ya?ml$/i.test(name));\nif(deploymentWorkflows.length!==1||deploymentWorkflows[0]!=="deploy-sookar-main.yml")throw new Error("Deployment workflow must have exactly one canonical deployment entry point; found: "+deploymentWorkflows.join(", "));\nif(workflowFiles.includes("build-sookar-standalone.yml")===false)throw new Error("Standalone package validation workflow is missing");
+const deploymentWorkflows=workflowFiles.filter(name=>/^deploy-.*\\.ya?ml$/i.test(name));
+if(deploymentWorkflows.length!==1||deploymentWorkflows[0]!=="deploy-sookar-main.yml")throw new Error("Deployment workflow must have exactly one canonical deployment entry point; found: "+deploymentWorkflows.join(", "));
+if(workflowFiles.includes("build-sookar-standalone.yml")===false)throw new Error("Standalone package validation workflow is missing");
 const deployWorkflow=fs.readFileSync(path.join(workflowDir,"deploy-sookar-main.yml"),"utf8");
 if(/^\s*push\s*:/m.test(deployWorkflow)&&!deployWorkflow.includes("if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}")&&!deployWorkflow.includes("if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}"))throw new Error("Main pushes and manual reviewed releases must run the unified build job");
 if(!/^on:\s*\n(?:[\s\S]*?\n)?\s+workflow_dispatch:/m.test(deployWorkflow))throw new Error("Unified workflow must expose one explicit manual build/deploy entry point");
