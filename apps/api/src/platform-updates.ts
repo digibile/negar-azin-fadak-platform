@@ -239,7 +239,7 @@ platformUpdatesRouter.post("/api/platform/deploy-reviewed",requireAuth,requirePe
   for(const run of candidates){
     const jobData=await github("/repos/"+ownerRepo+"/actions/runs/"+run.id+"/jobs?per_page=100",{},githubToken);
     const steps=(jobData.jobs||[]).flatMap((job:any)=>job.steps||[]);
-    const required=["Verify platform integrity","API build","Database migrations","API tests","Web build","Package exact SHA","Upload reviewable build artifact"];
+    const required=["Verify platform integrity","API build","Database migrations","API tests","Web build","Package exact SHA","Upload reviewable build artifact","Test versioned ZIP package builder and verifier"];
     if(required.every(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success"))){
       const deploymentSteps=["Deploy with rollback","Production health and release check","Verify public HTTPS endpoint"];
       if(deploymentSteps.some(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success")))return res.status(409).json({error:"این نسخه قبلاً استقرار یافته است"});
