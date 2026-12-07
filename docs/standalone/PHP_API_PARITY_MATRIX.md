@@ -1,0 +1,38 @@
+# ماتریس هم‌ارزی API برای نسخه PHP/MySQL
+
+این سند معیار پیگیری انتقال است. وضعیت اولیه همه گروه‌ها «در انتظار استخراج قرارداد و پیاده‌سازی» است؛ نام routerها از نقطه ورود فعلی API استخراج شده و به معنی تکمیل نسخه PHP نیست.
+
+| حوزه | Router / نقطه ورود فعلی | الزامات هم‌ارزی |
+|---|---|---|
+| سلامت و هویت | `/health`, `/api/auth/*` | health، login، logout، session، CAPTCHA، OTP، CSRF |
+| منوی پویا | `dynamicMenuRouter` | منوی backend-driven، مجوز و tenant |
+| حسابداری | `accountingRouter`, `accountingFinanceRouter`, `accountingFinanceOperationsRouter` | سند، دفتر، گردش، تراز و کنترل decimal |
+| داشبورد | `dashboardOverviewRouter`, `dashboardWorkspaceRouter` | آمار واقعی و محدودسازی دسترسی |
+| سازمان و امنیت | `organizationManagementRouter`, `securityManagementRouter`, `identityRouter` | ساختار سازمان، نقش، نشست و audit |
+| داده پایه و مشتری | `masterDataRouter`, `customer360Router` | CRUD مجاز، اعتبارسنجی و جداسازی tenant |
+| عملیات | `smartCalendarRouter`, `businessRulesRouter`, `slaRouter` | زمان‌بندی، قواعد و SLA |
+| خزانه و مالی | `financeCoreRouter`, `treasuryBankRouter`, `treasuryChecksRouter`, `walletLedgerRouter` | ledger، تراکنش، تطبیق و دقت مالی |
+| فروش و تأمین | `salesRouter`, `purchasingSupplyRouter`, `inventoryRouter`, `logisticsRouter` | چرخه سفارش، موجودی و حمل |
+| تنظیمات و دامنه | `centralSettingsRouter`, `domainFinanceRouter`, `domainCommerceRouter`, `domainCommunicationRouter`, `domainDocumentsRouter`, `domainOrganizationRouter` | تنظیمات و قراردادهای دامنه |
+| بازارگاه | `domainMarketplaceRouter`, `merchantRouter`, `sellerSurfaceRouter`, `tenantContentRouter` | فروشنده، کالا، محتوا، tenant و سفارش |
+| تسویه و پرداخت | `checkoutRouter`, `settlementRouter`, `payment-provider.ts` | idempotency، webhook، امضا و reconciliation |
+| پلتفرم | `platformEnginesRouter`, `platformOperationsRouter`, `platformUpdatesRouter`, `platformExperienceRouter` | عملیات مرکزی، نسخه و رویدادها |
+| اعتبار و قرارداد | `lendtechRouter`, `lendtechContractRouter` | قرارداد، اقساط، وضعیت و audit |
+| تعامل و هوش | `enterpriseInteractionRouter`, `commerceIntelligenceRouter`, `aiTemplateStudioRouter`, `aiWorkshopRouter` | دسترسی، هزینه، ثبت عملیات و محدودسازی |
+| فرم و محتوا | `formBuilderRouter` | schema validation، versioning و مجوز |
+
+## وضعیت اجرا
+
+| شناسه | مرحله | وضعیت |
+|---|---|---|
+| PHP-00 | inventory کامل routeها، middlewareها و permissionها | در انتظار استخراج ماشینی |
+| PHP-01 | API contract fixtures و نمونه پاسخ‌ها | انجام نشده |
+| PHP-02 | MySQL schema و migration runner | انجام نشده |
+| PHP-03 | هسته HTTP/PDO | انجام نشده |
+| PHP-04 | هویت و امنیت | انجام نشده |
+| PHP-05 | ماژول‌های دامنه | انجام نشده |
+| PHP-06 | رابط کاربری بدون Node runtime | انجام نشده |
+| PHP-07 | نصب‌کننده و مدیریت نسخه | انجام نشده |
+| PHP-08 | آزمون parity و امنیت | انجام نشده |
+
+هر ردیف فقط پس از کد، تست خودکار و بازبینی می‌تواند به «تکمیل» تغییر کند.

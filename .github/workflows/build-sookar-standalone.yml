@@ -1,0 +1,138 @@
+name: Build Sookar standalone distributions
+
+on:
+  push:
+    branches:
+      - feature/sookar-dual-standalone-packages
+    paths:
+      - "apps/**"
+      - "database/**"
+      - "packages/**"
+      - "deployments/standalone/**"
+      - "docker-compose.production.yml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/build-sookar-standalone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sookar-standalone-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-node-postgres:
+    name: Verify Node.js + PostgreSQL package
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: negara_fadak
+          POSTGRES_USER: platform
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U platform -d negara_fadak"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Enable pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.3.4 --activate
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build API
+        run: pnpm --filter @naf/api build
+      - name: Build web standalone
+        env:
+          API_INTERNAL_URL: http://127.0.0.1:4000
+        run: pnpm --filter @naf/web build
+      - name: Run API unit and integration tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: platform
+          PGPASSWORD: ci-only-password
+          PGDATABASE: negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+        run: pnpm --filter @naf/api test
+      - name: Validate production Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          DATABASE_URL: postgresql://platform:ci-only-password@postgres:5432/negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+          PUBLIC_ORIGIN: https://example.invalid
+        run: docker compose -f docker-compose.production.yml config --quiet
+      - name: Assemble offline-source installation ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="0.1.0"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          STAGE="$RUNNER_TEMP/sookar-node-postgres"
+          mkdir -p "$STAGE"
+          tar \
+            --exclude=.git \
+            --exclude=node_modules \
+            --exclude='**/node_modules' \
+            --exclude='**/.next' \
+            --exclude='**/dist' \
+            --exclude=.env \
+            --exclude='**/.env' \
+            --exclude='**/.env.*' \
+            --exclude='**/coverage' \
+            --exclude='**/.turbo' \
+            --exclude='**/.cache' \
+            -cf - . | tar -xf - -C "$STAGE"
+          cp -R deployments/standalone/node-postgres/. "$STAGE/"
+          printf 'version=%s\ncommit=%s\nbuilt_at=%s\n' "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > "$STAGE/BUILD-METADATA.txt"
+          mkdir -p dist
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/sookar-node-postgres-$VERSION-$SHORT_SHA.zip" sookar-node-postgres)
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          unzip -t *.zip
+      - name: Upload Node/PostgreSQL package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-node-postgres-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  php-port-readiness:
+    name: Validate PHP/MySQL port scaffold (not a release)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PHP source and port gate
+        run: |
+          set -euo pipefail
+          test -f docs/standalone/PHP_MYSQL_PORT_PLAN.md
+          test -f docs/standalone/PHP_API_PARITY_MATRIX.md
+          test -f docs/standalone/DUAL_DISTRIBUTION_ARCHITECTURE.md
+          php_count="$(find apps -type f -name '*.php' | wc -l)"
+          echo "PHP application files found: $php_count"
+          if [ "$php_count" -eq 0 ]; then
+            echo "PHP/MySQL package is intentionally NOT released: application port is not implemented."
+          fi
+          test -f deployments/standalone/php-mysql/README.md
