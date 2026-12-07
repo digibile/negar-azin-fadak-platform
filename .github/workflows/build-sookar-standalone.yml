@@ -254,6 +254,35 @@ jobs:
           grep -q 'identity.role.created' /tmp/identity-audit.json
           grep -q 'identity.role.permissions_replaced' /tmp/identity-audit.json
           grep -q 'identity.group.created' /tmp/identity-audit.json
+          php -r '
+            require "src/bootstrap.php";
+            $db=Sookar\\Database\\Database::connection();
+            $id=bin2hex(random_bytes(16));$id[12]="4";$id[16]="8";
+            $id=substr($id,0,8)."-".substr($id,8,4)."-".substr($id,12,4)."-".substr($id,16,4)."-".substr($id,20);
+            $hash=password_hash("Auditor-only-password-123", PASSWORD_ARGON2ID);
+            $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)")->execute([$id,"auditor@example.invalid",$hash,"CI Auditor","auditor","active"]);
+            $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["private-admin-team","Private Admin Team"]);
+            $adminGroup=(int)$db->lastInsertId();
+            $adminId=$db->query("SELECT id FROM users WHERE email=\'ci-admin@example.invalid\'")->fetchColumn();
+            $db->prepare("INSERT INTO identity_group_members(group_id,user_id) VALUES(?,?)")->execute([$adminGroup,$adminId]);
+            $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["auditor-team","Auditor Team"]);
+            $auditorGroup=(int)$db->lastInsertId();
+            $db->prepare("INSERT INTO identity_group_members(group_id,user_id) VALUES(?,?)")->execute([$auditorGroup,$id]);
+          '
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/auditor-captcha.json
+          AUDITOR_TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); echo $d["challenge"];')"
+          AUDITOR_ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          curl -fsS -c /tmp/auditor-cookies.txt -H 'Content-Type: application/json' -d "{\\"email\\":\\"auditor@example.invalid\\",\\"password\\":\\"Auditor-only-password-123\\",\\"humanCheck\\":\\"$AUDITOR_TOKEN\\",\\"humanAnswer\\":\\"$AUDITOR_ANSWER\\"}" http://127.0.0.1:8088/api/auth/login >/tmp/auditor-login.json
+          curl -fsS -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/identity/overview >/tmp/auditor-overview.json
+          php -r '
+            $d=json_decode(file_get_contents("/tmp/auditor-overview.json"),true);
+            if(!is_array($d)||count($d["users"]??[])!==1||($d["users"][0]["email"]??"")!=="auditor@example.invalid")throw new RuntimeException("Non-admin identity user list is not scoped.");
+            if(count($d["roles"]??[])!==1||($d["roles"][0]["role_key"]??"")!=="auditor")throw new RuntimeException("Non-admin identity roles are not scoped.");
+            if(count($d["groups"]??[])!==1||($d["groups"][0]["group_key"]??"")!=="auditor-team")throw new RuntimeException("Non-admin identity groups are not scoped.");
+            foreach($d["members"]??[] as $member)if(($member["email"]??"")==="ci-admin@example.invalid")throw new RuntimeException("Non-admin can see another group member.");
+            echo "PHP_IDENTITY_OVERVIEW_TENANT_USER_SCOPE_OK\\n";
+          '
+          curl -fsS -b /tmp/auditor-cookies.txt -H "X-CSRF-Token: $(php -r '$d=json_decode(file_get_contents("/tmp/auditor-login.json"),true); echo $d["csrfToken"];')" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
       - name: Validate installer and SQL package files
         run: |
