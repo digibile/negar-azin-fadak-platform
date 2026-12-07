@@ -442,7 +442,7 @@ platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requ
   if(!claimed.rowCount)return res.status(409).json({error:"وضعیت بسته تغییر کرده است؛ صفحه را تازه‌سازی کنید"});
   const oneTimeToken=crypto.randomBytes(32).toString("base64url");
   try{
-    await query("insert into platform_update_package_tokens(package_id,token_hash,expires_at) values($1,$2,now()+interval '45 minutes')",[id,crypto.createHash("sha256").update(oneTimeToken).digest("hex")]);
+    await query("insert into platform_update_package_tokens(package_id,token_hash,expires_at) values($1,$2,now()+interval '90 minutes')",[id,crypto.createHash("sha256").update(oneTimeToken).digest("hex")]);
     await github("/repos/"+ownerRepo+"/actions/workflows/"+encodeURIComponent(workflow)+"/dispatches",{
       method:"POST",
       body:JSON.stringify({ref:"main",inputs:{
@@ -470,11 +470,20 @@ platformUpdatesRouter.get("/api/platform/packages/:id/download",asyncHandler(asy
   const digest=crypto.createHash("sha256").update(supplied).digest("hex");
   const claimed=await query("update platform_update_package_tokens set consumed_at=now() where package_id=$1 and token_hash=$2 and consumed_at is null and expires_at>now() returning id",[id,digest]);
   if(!claimed.rowCount)return res.status(401).json({error:"مجوز دریافت بسته منقضی یا مصرف شده است"});
+  const tokenId=claimed.rows[0].id;
   const pkg=await query("select version,status from platform_update_packages where id=$1",[id]);
   if(!pkg.rowCount||pkg.rows[0].status!=="installing")return res.status(404).json({error:"بسته در وضعیت دریافت قرار ندارد"});
   const file=updatePackagePath(id);
-  try{await fs.access(file);}catch{return res.status(404).json({error:"فایل بسته روی سرور پیدا نشد"});}
+  try{await fs.access(file);}catch{
+    await query("update platform_update_package_tokens set consumed_at=null where id=$1",[tokenId]).catch(()=>{});
+    return res.status(404).json({error:"فایل بسته روی سرور پیدا نشد"});
+  }
   res.setHeader("Cache-Control","no-store, private");
   res.setHeader("X-Content-Type-Options","nosniff");
-  res.type("application/zip").download(file,"naf-platform-"+pkg.rows[0].version+"-update.zip");
+  res.type("application/zip").download(file,"naf-platform-"+pkg.rows[0].version+"-update.zip",async(error)=>{
+    if(error){
+      await query("update platform_update_package_tokens set consumed_at=null where id=$1",[tokenId]).catch(()=>{});
+      if(!res.headersSent)res.status(500).json({error:"ارسال بسته به محیط ساخت ناموفق بود"});
+    }
+  });
 }));
