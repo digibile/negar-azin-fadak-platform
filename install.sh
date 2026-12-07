@@ -16,7 +16,7 @@ if [[ -z "$RELEASE_ID" || ! "$RELEASE_ID" =~ ^[A-Za-z0-9._-]+$ ]]; then
   exit 1
 fi
 
-for required in "package.json" "pnpm-lock.yaml" "apps/api/dist/server.js" "apps/api/dist/migrate.js" "database/migrations/168_one_time_human_check_challenges.sql" "start-staged.sh" "stop-staged.sh"; do
+for required in "package.json" "pnpm-lock.yaml" "apps/api/dist/server.js" "apps/api/dist/migrate.js" "database/migrations/168_one_time_human_check_challenges.sql" "database/migrations/169_human_check_answer_hash.sql" "start-staged.sh" "stop-staged.sh"; do
   if [[ ! -e "$SOURCE_DIR/$required" ]]; then
     echo "ERROR: required release file is missing: $required"
     exit 1
