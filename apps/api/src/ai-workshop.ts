@@ -23,7 +23,7 @@ const slugify=(v:string)=>v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/
 const safeObject=(v:any)=>v&&typeof v==="object"&&!Array.isArray(v)?v:{};
 const list=(v:any,max=24)=>Array.isArray(v)?v.slice(0,max).map((x:any)=>safeObject(x)):[];
 
-async export function isAllowedGeneratedSourcePath(path:string,framework:string,webPrefix:string,apiPrefix:string):boolean{
+export function isAllowedGeneratedSourcePath(path:string,framework:string,webPrefix:string,apiPrefix:string):boolean{
  const inAllowedPrefix=framework==="Python + FastAPI"?path.startsWith(apiPrefix):path.startsWith(webPrefix)||path.startsWith(apiPrefix);
  return inAllowedPrefix&&!path.includes("..")&&!path.startsWith("/")&&/\.(tsx|ts|css|py)$/.test(path);
 }
@@ -177,7 +177,7 @@ aiWorkshopRouter.post("/api/ai/workshop/save",requireAuth,asyncHandler(async(req
 
 type AssistantMessage={role:"user"|"assistant";content:string};
 export function buildAssistantContext(history:AssistantMessage[],currentMessage:string):AssistantMessage[]{
- return [...history,{role:"user",content:currentMessage}].slice(-16);
+ return [...history,{role:"user" as const,content:currentMessage}].slice(-16);
 }
 
 aiWorkshopRouter.get("/api/ai/assistant/history",requireAuth,asyncHandler(async(req,res)=>{
