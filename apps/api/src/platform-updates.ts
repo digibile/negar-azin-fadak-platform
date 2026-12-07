@@ -372,7 +372,7 @@ platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePl
   let finalPath="";
   try{
     const meta=inspectUpdatePackage(upload.temp);
-    const existing=await query("select version,status from platform_update_packages order by uploaded_at desc limit 50");
+    const existing=await query("select version,status from platform_update_packages");
     const highest=existing.rows.reduce((v:string,row:any)=>compareVersion(row.version,v)>0?row.version:v,"0.0.0");
     if(compareVersion(meta.version,highest)<=0)throw Object.assign(new Error("شماره نسخه باید از آخرین نسخه ثبت‌شده بزرگ‌تر باشد"),{status:409});
     const id=upload.id;
