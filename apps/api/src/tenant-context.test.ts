@@ -31,7 +31,7 @@ test("verified custom domain denies users who are not members instead of falling
 
 test("verified custom domain resolves only for a member of that tenant",async()=>{
  const stub=queryStub(sql=>{
-  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[tenantA]};
+  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[{...tenantA,verification_status:"verified"}]};
   if(sql.includes("from user_tenants"))return {rowCount:1,rows:[{ "?column?":1 }]};
   throw new Error("Unexpected tenant query: "+sql);
  });
