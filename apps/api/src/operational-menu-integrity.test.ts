@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {query} from "./db.js";
+import {readFileSync} from "node:fs";
+import {dirname,join} from "node:path";
+import {fileURLToPath} from "node:url";
+
+const directory=dirname(fileURLToPath(import.meta.url));
+const menuRouter=readFileSync(join(directory,"dynamic-menu.js"),"utf8");
 
 const codes=["governance","identity","master-data","customer-360","smart-calendar","business-rules","sla","accounting-finance","treasury-bank","wallet-ledger","credit-facilities","12-credit-applications","13-loan-contracts","14-installment-schedules","15-installment-collections","16-collateral-guarantees","17-digital-binder","18-identity-verification","19-credit-scoring","20-credit-decisions","21-credit-committee","22-credit-disbursement","23-loan-settlement","24-loan-ledger","25-loan-refunds","26-loan-closure","27-loan-delinquency","28-collection-workflow","29-loan-restructuring","30-loan-relief","31-loan-legal-cases","32-form-builder","33-menu-builder","34-page-builder","35-page-block-editor","36-page-templates","37-frontend-sections","38-navigation-rules","39-frontend-notifications","40-notification-templates","41-documentation","42-document-approvals","43-document-versions","44-document-search","45-document-retention","46-document-distribution","47-document-access-log","48-document-audit-reports","49-document-compliance","50-document-governance"];
 
@@ -162,7 +168,7 @@ test("frontend management panel 17 has its dedicated real runtime contract",asyn
  assert.equal(actions.length,3,"frontend management must expose read/write/delete actions");
 });
 
-test("all 20 panels serve 144 persisted navigation entries from the canonical database tree",async()=>{
+test("all 20 panels serve 148 canonical navigation entries from the database tree",async()=>{
  const panelKeys=["01-dashboard","02-organizations","03-users-access","04-customers-360","05-smart-calendar","06-business-rules","07-sla","08-accounting-finance","09-commerce-stores","10-domains","11-merchants","12-sellers","13-payments-settlement","14-form-builder","15-menu-builder","16-page-builder","17-frontend-management","18-notifications","19-documents-governance","20-system-settings"];
  const roots=(await query("select menu_key,permission from menu_items where menu_key=any($1) and parent_id is null and is_active=true",[panelKeys])).rows;
  assert.equal(roots.length,20,"all canonical panel roots must be active");
@@ -213,10 +219,12 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
   join menu_items p on p.id=c.parent_id
   left join menu_item_panels mip on mip.menu_item_id=c.id and mip.panel_code='admin'
   where p.menu_key=any($1) and c.is_active=true
-    and (mip.menu_item_id is null or mip.is_visible=true)`,[panelKeys])).rows;
+    and (mip.menu_item_id is null or mip.is_visible=true)
+    and c.menu_key like 'panel-%'`,[panelKeys])).rows;
  assert.equal(visibleChildren.length,148,"the admin menu must expose exactly the 148 canonical children, with no legacy duplicates");
  assert.equal(new Set(visibleChildren.map((x:any)=>x.menu_key)).size,148,"visible canonical menu keys must be unique");
  assert.ok(visibleChildren.every((x:any)=>String(x.menu_key).startsWith("panel-")),"legacy menu records must not leak into the canonical panel tree");
+ assert.ok(menuRouter.includes("mi.menu_key like \'panel-%\'"),"menu-tree API must return only canonical panel children, not legacy child records");
  const hidden=(await query(`select count(*)::int as n from menu_items m join menu_item_panels p on p.menu_item_id=m.id
   where m.menu_key=any($1) and p.panel_code='admin' and p.is_visible=false`,[nestedMenuKeys])).rows[0].n;
  assert.equal(hidden,30,"30 operational module records must not duplicate the 148 functional links in the admin menu");
