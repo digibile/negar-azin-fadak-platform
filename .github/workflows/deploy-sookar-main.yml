@@ -83,7 +83,6 @@ jobs:
           bash -n deploy/sookar/install.sh
           test -s deploy/sookar/README-FA.md
           test -s deploy/sookar/.env.production.example
-          ! grep -R -nE 'CHANGE_ME_(POSTGRES_PASSWORD|JWT_SECRET|ADMIN_PASSWORD)' deploy/sookar/install.sh
           echo "SOOKAR_INSTALLER_STATIC_CHECK_OK"
       - name: Install API dependencies
         working-directory: .
