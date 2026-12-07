@@ -29,10 +29,12 @@ if(!/^([a-f0-9]{40})$/i.test(String(manifest.base_commit||""))) fail("Invalid ba
 if(!Array.isArray(manifest.release_notes)||manifest.release_notes.length>30||manifest.release_notes.some(x=>typeof x!=="string"||x.length>1000)) fail("Invalid release notes.");
 if(Array.isArray(manifest.delete)&&manifest.delete.length) fail("File deletions are not permitted in ZIP updates.");
 const files=manifest.files;
-if(!files||typeof files!=="object"||Array.isArray(files)) fail("Manifest file map is missing.");
+const fileSizes=manifest.file_sizes;
+if(!files||typeof files!=="object"||Array.isArray(files)||!fileSizes||typeof fileSizes!=="object"||Array.isArray(fileSizes)) fail("Manifest file map or size map is missing.");
 const names=Object.keys(files).sort();
 if(names.length<1||names.length>2000) fail("Invalid number of package files.");
-for(const p of names) if(!allowed(p)||! /^[a-f0-9]{64}$/i.test(String(files[p]))) fail("Invalid path or SHA-256 in manifest: "+p);
+for(const p of names) if(!allowed(p)||! /^[a-f0-9]{64}$/i.test(String(files[p]))||!Number.isSafeInteger(fileSizes[p])||fileSizes[p]<0||fileSizes[p]>64*1024*1024) fail("Invalid path, SHA-256, or size in manifest: "+p);
+if(Object.keys(fileSizes).sort().join("\n")!==names.join("\n")||names.reduce((sum,p)=>sum+fileSizes[p],0)>1024*1024*1024) fail("Manifest payload size limits exceeded.");
 const expected=["manifest.json",...names.map(p=>"payload/"+p)].sort();
 if(entries.slice().sort().join("\n")!==expected.join("\n")) fail("ZIP entries do not exactly match manifest files.");
 try { execFileSync("git",["merge-base","--is-ancestor",manifest.base_commit,targetSha],{stdio:"ignore"}); } catch { fail("Package base commit is not an ancestor of target commit."); }
@@ -43,7 +45,7 @@ if(changed.join("\n")!==names.join("\n")) fail("Manifest does not cover the exac
 for(const p of names) {
   const payload=unzip(["-p",zip,"payload/"+p],128*1024*1024);
   const digest=crypto.createHash("sha256").update(payload).digest("hex");
-  if(digest!==String(files[p]).toLowerCase()) fail("Payload hash mismatch: "+p);
+  if(digest!==String(files[p]).toLowerCase()||payload.length!==fileSizes[p]) fail("Payload hash or size mismatch: "+p);
   const source=fs.readFileSync(p);
   const sourceHash=crypto.createHash("sha256").update(source).digest("hex");
   if(sourceHash!==digest) fail("Payload differs from checked-out source commit: "+p);
