@@ -421,7 +421,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/cancel",requireAuth,asyncHandle
   if(!cancellationReason){await client.query("rollback");return res.status(400).json({error:"علت لغو سفارش الزامی است"});}
   if(["paid","processing","shipped","delivered","returned","cancelled","refunded"].includes(o.rows[0].status)){await client.query("rollback");return res.status(409).json({error:"این سفارش باید از مسیر بازگشت وجه یا چرخه مجاز مدیریت شود"});}
   if(["pending","confirmed"].includes(o.rows[0].status)){
-   const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[o.rows[0].id]);
+   const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,o.rows[0].id]);
    for(const item of items.rows)await client.query("update product_inventory set reserved_quantity=greatest(0,reserved_quantity-$1),updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4",[item.quantity,t.id,item.product_id,o.rows[0].store_id]);
   }
   await client.query("update marketplace_orders set status='cancelled',cancelled_at=now(),updated_at=now(),cancellation_reason=$2 where id=$1 and tenant_id=$3",[o.rows[0].id,cancellationReason,t.id]);
