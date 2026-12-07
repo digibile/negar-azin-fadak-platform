@@ -40,3 +40,19 @@ test("tenant-scoped payment idempotency keys are serialized before lookup",()=>{
  assert.ok(lock>=0);
  assert.ok(lookup>lock);
 });
+
+
+test("full refund journal reverses the original carrier payable and shipping entries",()=>{
+ const refundStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/refund"');
+ const cancelStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/cancel"',refundStart);
+ const refundRoute=checkoutSource.slice(refundStart,cancelStart);
+ assert.ok(refundRoute.includes('accountCode:"2201",accountName:"بستانکاران شرکت‌های حمل",accountType:"liability",debit:refundCarrierCost'));
+ assert.ok(refundRoute.includes('accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",debit:refundCustomerShipping-refundCarrierCost'));
+ assert.ok(refundRoute.includes('accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",credit:refundCarrierCost-refundCustomerShipping'));
+ assert.ok(!refundRoute.includes('accountCode:"5202"'));
+});
+
+test("refund ledger amount must match the captured order payment",()=>{
+ assert.ok(checkoutSource.includes('Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005'));
+ assert.ok(checkoutSource.includes("مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست"));
+});
