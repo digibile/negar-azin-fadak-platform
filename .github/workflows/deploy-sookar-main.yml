@@ -253,6 +253,30 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Assemble Sookar captcha patch ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/sookar-captcha-patch
+          zip -j /tmp/sookar-captcha-standalone-fix.zip \
+            apps/web/next.config.ts \
+            apps/web/package.json \
+            apps/web/scripts/start-standalone.sh \
+            apps/web/README.standalone.md \
+            apps/api/src/human-check.ts \
+            apps/api/src/server.ts \
+            database/migrations/168_one_time_human_check_challenges.sql
+          unzip -t /tmp/sookar-captcha-standalone-fix.zip
+          sha256sum /tmp/sookar-captcha-standalone-fix.zip
+
+      - name: Upload Sookar captcha patch ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-captcha-standalone-fix
+          path: /tmp/sookar-captcha-standalone-fix.zip
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Prepare SSH
         if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[deploy-sookar]') || contains(github.event.head_commit.message, '[inspect-vamcity]'))) }}
         shell: bash
