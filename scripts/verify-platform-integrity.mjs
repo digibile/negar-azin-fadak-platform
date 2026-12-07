@@ -63,6 +63,7 @@ const forbidden=new RegExp("(^|[^A-Za-z])"+String.fromCharCode(69,82,80)+"([^A-Z
 for(const file of [migration,storage,runtime,stage1927,stage2835,stage3645,server,command,commerce,communication,organization,operationsPage,commandPage,sidebar])if(forbidden.test(file))throw new Error("Forbidden terminology detected");
 const panelNavigationMigration=fs.readFileSync(path.join(root,"database/migrations/168_canonical_panel_navigation_items.sql"),"utf8");
 const panelNavigationEnhancement=fs.readFileSync(path.join(root,"database/migrations/169_complete_central_panel_navigation_tabs.sql"),"utf8");
+const panelReconciliationRoute=fs.readFileSync(path.join(root,"database/migrations/172_route_reconciliation_panel_to_accounting_workspace.sql"),"utf8");
 const panelRolePermissions=fs.readFileSync(path.join(root,"database/migrations/170_complete_canonical_menu_role_permissions.sql"),"utf8");
 const panelLegacyMenuCleanup=fs.readFileSync(path.join(root,"database/migrations/171_hide_legacy_admin_menu_children.sql"),"utf8");
 const panelFinanceRoutes=fs.readFileSync(path.join(root,"database/migrations/172_financial_panel_navigation_routes.sql"),"utf8");
@@ -100,6 +101,7 @@ const landingCodesBlock=modulePage.match(/const canonicalLandingCodes\s*=\s*\[([
 if(!routeRegistryBlock||!operationalCodesBlock||!landingCodesBlock)throw new Error("Unified module route registry could not be parsed");
 if(modulePage.includes("WORKSPACE_REGISTRY")||modulePage.includes("CANONICAL_LANDING_CODES")||modulePage.includes("CANONICAL_WORKSPACES")||modulePage.includes("GENERIC_OPERATIONAL_WORKSPACES")||modulePage.includes("const canonicalCodes"))throw new Error("Duplicate module dispatcher registries must be removed");
 if(operationalCodesBlock[1].includes("\"48-shipping-delivery\"")||!routeRegistryBlock[1].includes("\"48-shipping-delivery\": () => <LogisticsWorkspace />"))throw new Error("Shipping and delivery must use the existing logistics workspace, not the generic record placeholder");
+if(operationalCodesBlock[1].includes("\"49-reconciliation\"")||!routeRegistryBlock[1].includes("\"49-reconciliation\": () => <AccountingFinanceWorkspace />")||!panelReconciliationRoute.includes("/modules/?code=49-reconciliation&tab=reconciliation"))throw new Error("Reconciliation must use the existing accounting reconciliation workspace, not the generic record placeholder");
 const declaredCodes=new Set([
  ...[...routeRegistryBlock[1].matchAll(/^\s*"([^"]+)"\s*:/gm)].map(match=>match[1]).filter(code=>!code.startsWith("panel:")),
  ...[operationalCodesBlock[1],landingCodesBlock[1]].flatMap(part=>[...part.matchAll(/"([^"]+)"/g)].map(match=>match[1])),
