@@ -268,7 +268,7 @@ function updatePackagePath(id:string){return path.join(updatePackageRoot(),id+".
 function allowedUpdatePath(p:string){
   if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\")||p.split("/").some(x=>!x||x==="."||x===".."))return false;
   if(["package.json","pnpm-lock.yaml","pnpm-workspace.yaml","docker-compose.production.yml","README.md","CHANGELOG.md"].includes(p))return true;
-  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/"].some(root=>p.startsWith(root));
+  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/",".devcontainer/",".github/workflows/"].some(root=>p.startsWith(root));
 }
 function unzipBuffer(args:string[],maxBuffer=8*1024*1024):Buffer{
   return execFileSync("unzip",args,{encoding:null,maxBuffer,stdio:["ignore","pipe","pipe"]}) as Buffer;
