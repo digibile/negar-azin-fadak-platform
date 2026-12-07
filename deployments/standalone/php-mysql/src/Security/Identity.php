@@ -20,13 +20,18 @@ final class Identity {
   if($path==='/api/identity/overview'&&$method==='GET'){
    $u=self::user();if(!self::admin($u)&&!self::allowed($u,'identity.users.read'))Response::json(['error'=>'مجوز مشاهده هویت و دسترسی وجود ندارد'],403);
    $admin=self::admin($u);
-   $q=$db->prepare($admin?'SELECT id,email,full_name,role,status,created_at FROM users ORDER BY created_at DESC LIMIT 500':'SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');
+   $q=$db->prepare($admin?'SELECT id,email,national_id,full_name,role,status,created_at FROM users ORDER BY created_at DESC LIMIT 500':'SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');
    $q->execute($admin?[]:[$u['id']]);$users=$q->fetchAll();
    $roles=$db->query('SELECT r.role_key,r.title,r.description,r.is_system,r.is_active,COUNT(u.id) user_count FROM identity_roles r LEFT JOIN users u ON u.role=r.role_key GROUP BY r.role_key ORDER BY r.title')->fetchAll();
    $permissions=$db->query('SELECT permission_key,title,module_key,action,description,is_active FROM identity_permissions ORDER BY module_key,permission_key')->fetchAll();
    $grants=$db->query('SELECT role_key,permission_key FROM identity_role_permissions WHERE granted=1 ORDER BY role_key,permission_key')->fetchAll();
-   $q=$db->prepare($admin?'SELECT id,user_id,session_hash,created_at,last_seen_at,expires_at,revoked_at FROM security_sessions ORDER BY created_at DESC LIMIT 200':'SELECT id,user_id,session_hash,created_at,last_seen_at,expires_at,revoked_at FROM security_sessions WHERE user_id=? ORDER BY created_at DESC LIMIT 100');
-   $q->execute($admin?[]:[$u['id']]);Response::json(['users'=>$users,'roles'=>$roles,'permissions'=>$permissions,'grants'=>$grants,'sessions'=>$q->fetchAll(),'access'=>['canManageRoles'=>$admin,'canManageUsers'=>$admin,'canViewGlobalAudit'=>$admin]]);
+   $q=$db->prepare($admin?'SELECT id,user_id,tenant_id,ip_address,user_agent,started_at,last_seen_at,expires_at,revoked_at FROM security_sessions ORDER BY last_seen_at DESC LIMIT 200':'SELECT id,user_id,tenant_id,ip_address,user_agent,started_at,last_seen_at,expires_at,revoked_at FROM security_sessions WHERE user_id=? ORDER BY last_seen_at DESC LIMIT 100');
+   $q->execute($admin?[]:[$u['id']]);$sessions=$q->fetchAll();
+   $groups=$db->query('SELECT g.id,g.group_key,g.title,g.description,g.is_active,COUNT(gm.user_id) member_count FROM identity_groups g LEFT JOIN identity_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.title')->fetchAll();
+   $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
+   $loginSql=$admin?'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events ORDER BY occurred_at DESC LIMIT 100':'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events WHERE user_id=? ORDER BY occurred_at DESC LIMIT 100';
+   $loginQ=$db->prepare($loginSql);$loginQ->execute($admin?[]:[$u['id']]);$logins=$loginQ->fetchAll();
+   Response::json(['users'=>$users,'roles'=>$roles,'groups'=>$groups,'members'=>$members,'permissions'=>$permissions,'grants'=>$grants,'sessions'=>$sessions,'logins'=>$logins,'access'=>['canManageRoles'=>$admin,'canManageUsers'=>$admin,'canViewGlobalAudit'=>$admin]]);
   }
   if($path==='/api/identity/roles'&&$method==='POST'){
    self::guard($r,'identity.roles.manage',true);$b=$r->json();$key=(string)($b['roleKey']??'');$title=trim((string)($b['title']??''));
@@ -55,9 +60,27 @@ final class Identity {
    if(!$sets)Response::json(['error'=>'هیچ تغییری ارسال نشده است'],400);$args[]=$m[1];$q=$db->prepare('UPDATE users SET '.implode(',',$sets).' WHERE id=?');$q->execute($args);
    $q=$db->prepare('SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');$q->execute([$m[1]]);$out=$q->fetch();if(!$out)Response::json(['error'=>'کاربر پیدا نشد'],404);Response::json($out);
   }
-  if(preg_match('#^/api/identity/sessions/([0-9]+)/revoke$#D',$path,$m)&&$method==='POST'){
+  if(preg_match('#^/api/identity/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/revoke$#iD',$path,$m)&&$method==='POST'){
    $u=self::guard($r,'identity.users.write');$sql=self::admin($u)?'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL':'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND revoked_at IS NULL';
-   $q=$db->prepare($sql);$q->execute(self::admin($u)?[(int)$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Response::json(['ok'=>true]);
+   $q=$db->prepare($sql);$q->execute(self::admin($u)?[$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Response::json(['ok'=>true]);
+  }
+  if($path==='/api/identity/groups'&&$method==='POST'){
+   self::guard($r,'identity.users.write');$b=$r->json();$key=(string)($b['groupKey']??'');$title=trim((string)($b['title']??''));
+   if(!preg_match('/^[a-z][a-z0-9_-]{1,40}$/D',$key)||$title==='')Response::json(['error'=>'شناسه گروه یا عنوان نامعتبر است'],400);
+   try{$q=$db->prepare('INSERT INTO identity_groups(group_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);Response::json(['id'=>(int)$db->lastInsertId(),'group_key'=>$key,'title'=>$title],201);}
+   catch(\\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه گروه قبلاً ثبت شده است'],409);throw $e;}
+  }
+  if(preg_match('#^/api/identity/groups/([0-9]+)/members$#D',$path,$m)&&$method==='POST'){
+   self::guard($r,'identity.users.write');$userId=(string)($r->json()['userId']??'');
+   if(!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',$userId))Response::json(['error'=>'شناسه کاربر معتبر نیست'],400);
+   $q=$db->prepare('SELECT id FROM identity_groups WHERE id=? AND is_active=1');$q->execute([(int)$m[1]]);if(!$q->fetch())Response::json(['error'=>'گروه فعال پیدا نشد'],404);
+   $q=$db->prepare('SELECT id FROM users WHERE id=?');$q->execute([$userId]);if(!$q->fetch())Response::json(['error'=>'کاربر پیدا نشد'],404);
+   $q=$db->prepare('INSERT IGNORE INTO identity_group_members(group_id,user_id) VALUES(?,?)');$q->execute([(int)$m[1],$userId]);
+   Response::json(['group_id'=>(int)$m[1],'user_id'=>$userId,'alreadyMember'=>$q->rowCount()===0],201);
+  }
+  if(preg_match('#^/api/identity/groups/([0-9]+)/members/([0-9a-f-]{36})$#iD',$path,$m)&&$method==='DELETE'){
+   self::guard($r,'identity.users.write');$q=$db->prepare('DELETE FROM identity_group_members WHERE group_id=? AND user_id=?');$q->execute([(int)$m[1],$m[2]]);
+   if(!$q->rowCount())Response::json(['error'=>'عضویت گروه پیدا نشد'],404);Response::json(['ok'=>true]);
   }
   return false;
  }
