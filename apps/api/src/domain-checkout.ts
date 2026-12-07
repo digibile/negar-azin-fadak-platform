@@ -114,7 +114,7 @@ checkoutRouter.get("/api/marketplace/orders/:id",requireAuth,asyncHandler(async(
  if(!o.rowCount)return res.status(404).json({error:"سفارش پیدا نشد"});
  if(!(await canAccessCustomer(req,o.rows[0].customer_ref,"order:manage")))return res.status(403).json({error:"دسترسی به این سفارش مجاز نیست"});
  const [items,payment,refund,deliveryQuote]=await Promise.all([
-  query("select oi.*,p.sku,p.title from marketplace_order_items oi join products p on p.id=oi.product_id where oi.order_id=$1 order by oi.created_at",[req.params.id]),
+  query("select oi.*,p.sku,p.title from marketplace_order_items oi join products p on p.id=oi.product_id where oi.tenant_id=$1 and oi.order_id=$2 order by oi.created_at",[t.id,req.params.id]),
   query("select id,payment_no,amount,method,status,provider_code,paid_at,created_at from marketplace_payments where order_id=$1 and tenant_id=$2 order by created_at desc",[req.params.id,t.id]),
   query("select refund_no,amount,reason,status,created_at from marketplace_refunds where order_id=$1 and tenant_id=$2 order by created_at desc",[req.params.id,t.id]),
   query("select id,version,currency,carrier_cost,customer_charge,carrier_name,service_name,estimated_business_days_min,estimated_business_days_max,notes,expires_at,status,created_at from marketplace_delivery_quotes where tenant_id=$1 and order_id=$2 and status='offered' order by version desc limit 1",[t.id,req.params.id])
@@ -243,7 +243,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/payment",requireAuth,asyncHandl
   if(customerShipping>carrierCost)paymentLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",credit:customerShipping-carrierCost});
   if(carrierCost>customerShipping)paymentLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",debit:carrierCost-customerShipping});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"PAY-"+p.rows[0].payment_no,sourceType:"marketplace_payment",sourceId:p.rows[0].id,description:"ثبت پرداخت سفارش "+o.rows[0].order_no,createdBy:(req as any).user.id,currency:o.rows[0].currency||"IRR",lines:paymentLedgerLines});
-  const items=await client.query("select * from marketplace_order_items where order_id=$1",[o.rows[0].id]);
+  const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,o.rows[0].id]);
   for(const item of items.rows){
    await client.query("update product_inventory set quantity=quantity-$1,reserved_quantity=reserved_quantity-$1,updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4",[item.quantity,t.id,item.product_id,o.rows[0].store_id]);
    await client.query("insert into inventory_movements(tenant_id,product_id,store_id,movement_type,quantity,reference_type,reference_id,created_by) values($1,$2,$3,'sale',$4,'marketplace_order',$5,$6)",[t.id,item.product_id,o.rows[0].store_id,-Number(item.quantity),o.rows[0].id,(req as any).user.id]);
@@ -317,7 +317,7 @@ checkoutRouter.post("/api/marketplace/payments/:paymentId/verify",requireAuth,as
   if(verifiedCustomerShipping>verifiedCarrierCost)verifiedLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",credit:verifiedCustomerShipping-verifiedCarrierCost});
   if(verifiedCarrierCost>verifiedCustomerShipping)verifiedLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",debit:verifiedCarrierCost-verifiedCustomerShipping});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"PAY-"+payment.payment_no,sourceType:"marketplace_payment",sourceId:payment.id,description:"ثبت پرداخت سفارش "+payment.order_no,createdBy:(req as any).user.id,currency:payment.currency||"IRR",lines:verifiedLedgerLines});
-  const items=await client.query("select * from marketplace_order_items where order_id=$1",[payment.order_id]);
+  const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,payment.order_id]);
   for(const item of items.rows){
    const stock=await client.query("update product_inventory set quantity=quantity-$1,reserved_quantity=greatest(0,reserved_quantity-$1),updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4 and quantity >= $1 returning product_id",[item.quantity,t.id,item.product_id,payment.store_id]);
    if(!stock.rowCount){await client.query("rollback");return res.status(409).json({error:"موجودی رزروشده برای نهایی‌سازی پرداخت کافی نیست"});}
@@ -421,7 +421,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/cancel",requireAuth,asyncHandle
   if(!cancellationReason){await client.query("rollback");return res.status(400).json({error:"علت لغو سفارش الزامی است"});}
   if(["paid","processing","shipped","delivered","returned","cancelled","refunded"].includes(o.rows[0].status)){await client.query("rollback");return res.status(409).json({error:"این سفارش باید از مسیر بازگشت وجه یا چرخه مجاز مدیریت شود"});}
   if(["pending","confirmed"].includes(o.rows[0].status)){
-   const items=await client.query("select * from marketplace_order_items where order_id=$1",[o.rows[0].id]);
+   const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[o.rows[0].id]);
    for(const item of items.rows)await client.query("update product_inventory set reserved_quantity=greatest(0,reserved_quantity-$1),updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4",[item.quantity,t.id,item.product_id,o.rows[0].store_id]);
   }
   await client.query("update marketplace_orders set status='cancelled',cancelled_at=now(),updated_at=now(),cancellation_reason=$2 where id=$1 and tenant_id=$3",[o.rows[0].id,cancellationReason,t.id]);
