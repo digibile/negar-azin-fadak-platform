@@ -45,7 +45,7 @@ on:
         type: string
 
 concurrency:
-  group: sookar-production-direct
+  group: ${{ github.event_name == 'workflow_dispatch' && 'sookar-production-direct' || github.ref }}
   cancel-in-progress: false
 
 permissions:
