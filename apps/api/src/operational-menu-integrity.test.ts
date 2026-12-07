@@ -195,6 +195,16 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
   "panel-07-child-05":"/modules/?code=07-sla&tab=sla-4"
  };
  for(const [key,route] of Object.entries(expectedTabs))assert.equal(routeByKey.get(key),route,`menu destination must open its own implemented workspace tab: ${key}`);
+ const missingRolePermissions=(await query(`select r.role,p.permission
+  from (values ('manager'),('viewer')) as r(role)
+  cross join (
+   select distinct c.permission
+   from menu_items c join menu_items p on p.id=c.parent_id
+   where c.menu_key like 'panel-%' and c.is_active=true and p.menu_key=any($1)
+  ) as p
+  left join role_permissions rp on rp.role=r.role and rp.permission=p.permission
+  where rp.permission is null`,[panelKeys])).rows;
+ assert.equal(missingRolePermissions.length,0,"manager and viewer roles must be able to see every permission-scoped canonical submenu");
  const counts=new Map<string,number>();
  for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
  for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
