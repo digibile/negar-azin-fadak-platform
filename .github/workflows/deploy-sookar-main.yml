@@ -77,6 +77,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_sha || github.sha }}
+      - name: Verify exact release SHA belongs to main
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.deploy_to_server || inputs.deploy_to_digibile) }}
+        shell: bash
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "A full 40-character commit SHA is required."; exit 2; }
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA" || { echo "Checked-out source does not match the requested release SHA."; exit 3; }
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$TARGET_SHA" FETCH_HEAD || { echo "Only commits already reachable from main may be deployed."; exit 4; }
+          echo "RELEASE_SHA_VERIFIED_ON_MAIN=$TARGET_SHA"
       - name: Validate Codespaces configuration
         shell: bash
         env:
