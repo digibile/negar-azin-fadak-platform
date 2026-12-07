@@ -140,7 +140,7 @@ if(!sidebar.includes("function flattenTitles(nodes:MenuNode[])")||!sidebar.inclu
 const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
 const workflowDir=path.join(root,".github/workflows");
 const workflowFiles=fs.readdirSync(workflowDir).filter(name=>/\.ya?ml$/i.test(name));
-const deploymentWorkflows=workflowFiles.filter(name=>/^deploy-.*\\.ya?ml$/i.test(name));
+const deploymentWorkflows=workflowFiles.filter(name=>/^deploy-.*\.ya?ml$/i.test(name));
 if(deploymentWorkflows.length!==1||deploymentWorkflows[0]!=="deploy-sookar-main.yml")throw new Error("Deployment workflow must have exactly one canonical deployment entry point; found: "+deploymentWorkflows.join(", "));
 if(workflowFiles.includes("build-sookar-standalone.yml")===false)throw new Error("Standalone package validation workflow is missing");
 const deployWorkflow=fs.readFileSync(path.join(workflowDir,"deploy-sookar-main.yml"),"utf8");
