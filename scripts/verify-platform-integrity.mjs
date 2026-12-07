@@ -6,6 +6,7 @@ const migration=fs.readFileSync(path.join(root,"database/migrations/005_module_r
 const storage=fs.readFileSync(path.join(root,"database/migrations/008_all_45_module_storage.sql"),"utf8");
 const runtime=fs.readFileSync(path.join(root,"database/migrations/009_activate_45_module_runtime.sql"),"utf8");
 const server=fs.readFileSync(path.join(root,"apps/api/src/server.ts"),"utf8");
+const tenantContent=fs.readFileSync(path.join(root,"apps/api/src/tenant-content.ts"),"utf8");
 const command=fs.readFileSync(path.join(root,"apps/api/src/domain-command-platform.ts"),"utf8");
 const stage1927=fs.readFileSync(path.join(root,"database/migrations/012_stage_19_27_operational.sql"),"utf8");
 const commerce=fs.readFileSync(path.join(root,"apps/api/src/domain-commerce.ts"),"utf8");
@@ -18,6 +19,15 @@ const commandPage=fs.readFileSync(path.join(root,"apps/web/app/command-center/pa
 const masterMenu=fs.readFileSync(path.join(root,"apps/web/app/admin/master-menu.ts"),"utf8");
 const sidebar=fs.readFileSync(path.join(root,"apps/web/app/admin/AdminSidebar.tsx"),"utf8");
 const modulePage=fs.readFileSync(path.join(root,"apps/web/app/modules/page.tsx"),"utf8");
+
+
+if(!server.includes('app.use("/api/content",tenantContentRouter)'))throw new Error("Tenant-scoped content router is not mounted");
+for(const route of ['router.get("/forms"','router.post("/forms"','router.put("/forms/:id"','router.get("/pages"','router.post("/pages"','router.put("/pages/:id"']){
+ if(!tenantContent.includes(route))throw new Error("Tenant-scoped content route is missing: "+route);
+}
+if((tenantContent.match(/where tenant_id=\$1/g)||[]).length!==2||(tenantContent.match(/and tenant_id=\$6/g)||[]).length!==2||(tenantContent.match(/insert into (form_definitions|page_definitions)\(tenant_id,/g)||[]).length!==2)throw new Error("Tenant-scoped content read, create, and update predicates are incomplete");
+if(/app\.(get|post|put|patch|delete)\("\/api\/content\/(forms|pages)(\/|")/.test(server))throw new Error("Unscoped legacy content route is registered before tenant-scoped router");
+if(server.includes("formSchema")||server.includes("pageSchema"))throw new Error("Legacy content validation imports remain in the root server");
 
 const expected=[
 "governance","identity","master-data","customer-360","smart-calendar","business-rules","sla",
