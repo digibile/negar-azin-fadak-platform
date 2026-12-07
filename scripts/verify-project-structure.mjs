@@ -34,6 +34,10 @@ assert.deepEqual(workflows,["deploy-sookar-main.yml"],"Exactly one canonical Git
 const architectureFiles=readdirSync(join(root,"docs/architecture")).filter(name=>/\.(md|mdx)$/i.test(name));
 assert.deepEqual(architectureFiles,["BOOK-2026.md"],"Architecture decisions must live in the single canonical book");
 
+const vercelConfig=JSON.parse(readFileSync(join(root,"vercel.json"),"utf8"));
+assert.equal(vercelConfig.framework,"nextjs","Vercel preview must use the Next.js framework adapter");
+assert.equal("outputDirectory" in vercelConfig,false,"Next.js output directory must remain framework-managed");
+
 const readme=readFileSync(join(root,"README.md"),"utf8");
 const book=readFileSync(join(root,"docs/architecture/BOOK-2026.md"),"utf8");
 const workflow=readFileSync(join(root,".github/workflows/deploy-sookar-main.yml"),"utf8");
