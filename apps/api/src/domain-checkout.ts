@@ -350,7 +350,8 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
   // A partially paid aggregate payable has no per-order payment allocation yet.
   // Refuse to refund until that allocation is reconciled; otherwise the payable
   // and its historical bank receipts would disagree.
-  if(preflightSettlementLink.rows.some((linked:any)=>linked.status==="partially_paid")){
+  const pendingRefundPreflight=await client.query("select id from marketplace_refunds where tenant_id=$1 and order_id=$2 and status='pending' limit 1",[t.id,order.id]);
+  if(preflightSettlementLink.rows.some((linked:any)=>linked.status==="partially_paid")&&!pendingRefundPreflight.rowCount){
    await client.query("rollback");
    return res.status(409).json({error:"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص پرداخت‌های آن تسویه را تعیین تکلیف کنید"});
   }
@@ -411,7 +412,7 @@ let payment=await client.query("select * from marketplace_payments where tenant_
    if(!lockedRefund.rowCount){await client.query("rollback");return res.status(409).json({error:"وضعیت درخواست بازپرداخت تغییر کرده است؛ تطبیق لازم است"});}
    const settlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount,ss.payable_id from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
    if(settlementLink.rows.some((linked:any)=>linked.status==="partially_paid")){
-    await client.query("update marketplace_refunds set last_attempt_at=now(),last_error=$2,provider_payload=$3,updated_at=now() where id=$1 and tenant_id=$4",[refundOperationId,"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص بانکی آن باید تعیین تکلیف شود",JSON.stringify(refundProviderPayload),t.id]);
+    await client.query("update marketplace_refunds set provider_code=$2,provider_refund_transaction_id=$3,provider_payload=$4,last_attempt_at=now(),last_error=$5,updated_at=now() where id=$1 and tenant_id=$6",[refundOperationId,refundProviderCode,refundProviderTransactionId,JSON.stringify(refundProviderPayload),"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص بانکی آن باید تعیین تکلیف شود",t.id]);
     await client.query("commit");return res.status(202).json({status:"pending",refundId:refundOperationId,message:"درگاه بازپرداخت را انجام داده، اما تسویه فروشنده نیازمند تطبیق دستی است"});
    }
    payment=currentPayment;
