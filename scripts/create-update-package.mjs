@@ -15,7 +15,7 @@ function arg(name, fallback="") {
 function allowed(p) {
   if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\")||p.split("/").some(x=>!x||x==="."||x==="..")) return false;
   if(["package.json","pnpm-lock.yaml","pnpm-workspace.yaml","docker-compose.production.yml","docker-compose.codespaces.yml","README.md","CHANGELOG.md","vercel.json",".github/CODEOWNERS"].includes(p)) return true;
-  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/",".devcontainer/",".github/workflows/"].some(root=>p.startsWith(root));
+  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/",".devcontainer/",".github/workflows/","docs/operations/"].some(root=>p.startsWith(root));
 }
 function create() {
   const version=arg("--version");
