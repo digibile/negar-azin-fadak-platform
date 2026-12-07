@@ -4,6 +4,7 @@ import fs from "node:fs";
 
 const operations=fs.readFileSync(new URL("./accounting-finance-operations.ts",import.meta.url),"utf8");
 const treasury=fs.readFileSync(new URL("./treasury-bank.ts",import.meta.url),"utf8");
+const reconciliationMigration=fs.readFileSync(new URL("../../../database/migrations/165_accounting_bank_statement_line_reconciliation.sql",import.meta.url),"utf8");
 
 test("ignored bank statement rows do not block reconciliation completion",()=>{
  assert.ok(operations.includes('tx.reconciliation_status!=="ignored"'));
@@ -28,7 +29,8 @@ test("reconciliation status changes lock the parent record inside a transaction"
  assert.ok(begin>=0&&lock>begin&&update>lock&&commit>update);
 });
 
-test("treasury-side settlement matching cannot release an accounting reconciliation match",()=>{
- assert.ok(treasury.includes('if(old.rows[0].payable_settlement_id&&status!=="matched")'));
- assert.ok(operations.includes('unique(tenant_id,treasury_transaction_id)')===false || operations.includes("accounting_bank_reconciliation_matches"));
+
+test("statement reconciliation prevents reuse of bank rows and accounting lines",()=>{
+ assert.ok(reconciliationMigration.includes("unique(tenant_id,treasury_transaction_id)"));
+ assert.ok(reconciliationMigration.includes("unique(tenant_id,accounting_document_line_id)"));
 });
