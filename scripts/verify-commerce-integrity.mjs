@@ -175,7 +175,7 @@ if(!settlementPage.includes("/api/marketplace/seller-recoveries")||!settlementPa
 const providerAdapter=read("apps/api/src/payment-provider.ts");
 
 if(!providerAdapter.includes('"idempotency-key"')||!providerAdapter.includes("idempotencyKey?:string"))throw new Error("HTTP payment refunds must transmit a stable provider idempotency key");
-if(!checkoutApi.includes('idempotencyKey:"marketplace-refund-"+payment.rows[0].id'))throw new Error("Marketplace refund retries must reuse a payment-scoped idempotency key");
+if(!checkoutApi.includes('const providerIdempotencyKey="marketplace-refund-"+payment.rows[0].id')||!checkoutApi.includes("idempotencyKey:providerIdempotencyKey")||!read("database/migrations/183_marketplace_refund_operation_recovery.sql").includes("provider_idempotency_key"))throw new Error("Marketplace refund retries must persist and reuse a payment-scoped provider idempotency key");
 if(!notificationWorker.includes('idempotencyKey:"merchant-review-reversal-"+row.payment_intent_id'))throw new Error("Merchant review reversal retries must reuse a payment-intent idempotency key");
 
 const returnMigration=read("database/migrations/152_marketplace_order_returns.sql");
