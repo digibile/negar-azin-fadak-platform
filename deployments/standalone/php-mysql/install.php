@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = trim((string)($_POST['db_name'] ?? ''));
         $user = trim((string)($_POST['db_user'] ?? ''));
         $pass = (string)($_POST['db_password'] ?? '');
-        $email = mb_strtolower(trim((string)($_POST['admin_email'] ?? '')), 'UTF-8');
+        $email = strtolower(trim((string)($_POST['admin_email'] ?? '')));
         $adminPass = (string)($_POST['admin_password'] ?? '');
         $adminName = trim((string)($_POST['admin_name'] ?? 'مدیر سامانه'));
         if ($host === '' || $name === '' || $user === '' || $port < 1 || $port > 65535) throw new RuntimeException('اطلاعات اتصال پایگاه داده کامل نیست.');
