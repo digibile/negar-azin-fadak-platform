@@ -59,11 +59,16 @@ if [[ "${APPLY_MIGRATIONS:-0}" == "1" ]]; then
     echo "ERROR: set DATABASE_BACKUP_CONFIRMED=1 only after taking a verified PostgreSQL backup"
     exit 1
   fi
-  if [[ -z "${DATABASE_URL:-}" ]]; then
-    echo "ERROR: DATABASE_URL is required when APPLY_MIGRATIONS=1"
+  if [[ -z "${DATABASE_URL:-}" ]] && { [[ -z "${ENV_FILE:-}" ]] || [[ ! -f "$ENV_FILE" ]]; }; then
+    echo "ERROR: provide DATABASE_URL or ENV_FILE when APPLY_MIGRATIONS=1"
     exit 1
   fi
-  (cd "$TARGET" && DATABASE_URL="$DATABASE_URL" node apps/api/dist/migrate.js)
+  (
+    cd "$TARGET"
+    if [[ -n "${ENV_FILE:-}" ]]; then export DOTENV_CONFIG_PATH="$ENV_FILE"; fi
+    if [[ -n "${DATABASE_URL:-}" ]]; then export DATABASE_URL; fi
+    node apps/api/dist/migrate.js
+  )
 fi
 
 echo "Release staged successfully:"
