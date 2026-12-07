@@ -93,7 +93,7 @@ test("refund retries reuse a stable provider idempotency key and keep uncertain 
  const route=checkoutSource.slice(refundStart,cancelStart);
  assert.ok(route.includes('const providerIdempotencyKey="marketplace-refund-"+payment.rows[0].id'));
  assert.ok(route.includes('idempotencyKey:providerIdempotencyKey'));
- assert.ok(route.includes('status="pending"'));
+ assert.ok(route.includes('status:"pending"'));
  assert.ok(route.includes('return res.status(202).json({status:"pending",refundId:refundOperationId'));
  assert.ok(route.includes('provider_idempotency_key!==providerIdempotencyKey'));
 });
