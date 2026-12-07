@@ -63,7 +63,8 @@
 ## وضعیت PHP در همین شاخه
 - نصب‌کننده مرورگری و schema پایه MySQL: پیاده‌سازی شده و آزمون CI پایه موفق است.
 - PDO، HTTP Request/Response، health، ورود با گذرواژه، نشست، CSRF و کپچای یک‌بارمصرف: پیاده‌سازی پایه شده و آزمون CI پایه موفق است.
-- OTP، MFA، RBAC کامل، tenant isolation، audit جامع، تمام routerهای بالا، رابط پنل‌ها، backup/restore و upgrade/rollback: هنوز هم‌ارزی کامل ندارند.
+- OTP پایه، MFA، RBAC کامل، tenant isolation، audit جامع، تمام routerهای بالا، رابط پنل‌ها، backup/restore و upgrade/rollback: هنوز هم‌ارزی کامل ندارند.
+- زیرساخت اولیه audit در PHP اضافه شده است: `audit_events` و `Security/Audit.php`؛ ایجاد نقش، جایگزینی مجوزها، ویرایش کاربر، لغو نشست و تغییر عضویت گروه ثبت می‌شوند. آزمون MySQL/HTTP در CI ایجاد رویدادهای ایجاد نقش و گروه و تغییر مجوز نقش را بررسی می‌کند. این هنوز audit جامع همه عملیات یا tenant scoping کامل نیست.
 - بسته ZIP تولیدشده فعلی Node/PostgreSQL است؛ این موضوع نباید با آماده بودن بسته PHP اشتباه گرفته شود.
 
 ## ترتیب انتقال و معیار پذیرش
