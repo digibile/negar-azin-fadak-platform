@@ -212,33 +212,7 @@ jobs:
             file_put_contents("deployments/standalone/php-mysql/var/config.php", "<?php return ".var_export($config, true).";");
           '
           chmod 600 deployments/standalone/php-mysql/var/config.php
-          php -r '
-            require "deployments/standalone/php-mysql/src/bootstrap.php";
-            $hash = password_hash("CI-only-password-123", PASSWORD_ARGON2ID);
-            $db = Sookar\Database\Database::connection();
-            $bytes = random_bytes(16); $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40); $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
-            $id = vsprintf("%s%s-%s-%s-%s-%s%s%s", str_split(bin2hex($bytes), 4));
-            $q = $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)");
-            $q->execute([$id,"ci-admin@example.invalid",$hash,"CI Admin","admin","active"]);
-          '
-          php -r '
-            require "deployments/standalone/php-mysql/src/bootstrap.php";
-            $db = Sookar\${ns}\\Database::connection();
-            $uuid = function(){ $b=random_bytes(16);$b[6]=chr((ord($b[6])&15)|64);$b[8]=chr((ord($b[8])&63)|128);return vsprintf("%s%s-%s-%s-%s-%s%s%s",str_split(bin2hex($b),4)); };
-            $admin=$db->query("SELECT id FROM users WHERE email=\"ci-admin@example.invalid\"")->fetchColumn();
-            $tenantA=$uuid();$tenantB=$uuid();
-            $q=$db->prepare("INSERT INTO tenants(id,code,name,status) VALUES(?,?,?,\"active\")");
-            $q->execute([$tenantA,"ci-tenant-a","CI Tenant A"]);$q->execute([$tenantB,"ci-tenant-b","CI Tenant B"]);
-            $db->prepare("INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)")->execute([$admin,$tenantA]);
-            $_SERVER["HTTP_X_TENANT_ID"]=$tenantA;
-            $request=Sookar\${ns}\\Request::fromGlobals();
-            $resolved=Sookar\${ns}\\TenantContext::resolve($request,["id"=>$admin,"role"=>"viewer"]);
-            if(($resolved["id"]??null)!==$tenantA)throw new RuntimeException("member tenant resolution failed");
-            $_SERVER["HTTP_X_TENANT_ID"]=$tenantB;
-            if(Sookar\${ns}\\TenantContext::resolve($request,["id"=>$admin,"role"=>"viewer"])!==null)throw new RuntimeException("cross-tenant access was not blocked");
-            $adminResolved=Sookar\${ns}\\TenantContext::resolve($request,["id"=>$admin,"role"=>"admin"]);
-            if(($adminResolved["id"]??null)!==$tenantB)throw new RuntimeException("admin tenant selection failed");
-          '
+          php deployments/standalone/php-mysql/tests/tenant-context.php
       - name: Smoke test health, captcha, password login, session and logout
         shell: bash
         run: |
