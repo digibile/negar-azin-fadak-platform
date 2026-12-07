@@ -16,7 +16,7 @@ function queryStub(handler:(sql:string,params:unknown[])=>{rowCount:number;rows:
 
 test("verified custom domain denies users who are not members instead of falling back to another tenant",async()=>{
  const stub=queryStub(sql=>{
-  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[tenantA]};
+  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[{...tenantA,verification_status:"verified"}]};
   if(sql.includes("from user_tenants"))return {rowCount:0,rows:[]};
   throw new Error("Unexpected tenant query: "+sql);
  });
@@ -50,7 +50,7 @@ test("explicit tenant header is checked against membership",async()=>{
   return {rowCount:0,rows:[]};
  });
  const resolved=await resolveTenantWithQuery(
-  {hostname:"platform.example",headers:{"x-tenant-id":"tenant-a"}},
+  {hostname:"sookar.ir",headers:{"x-tenant-id":"tenant-a"}},
   {id:"user-b",role:"manager"},
   stub.run
  );
@@ -64,9 +64,37 @@ test("unmapped platform host may resolve the user's own default tenant",async()=
   throw new Error("Unexpected tenant query: "+sql);
  });
  const resolved=await resolveTenantWithQuery(
-  {hostname:"platform.example",headers:{}},
+  {hostname:"sookar.ir",headers:{}},
   {id:"user-b",role:"manager"},
   stub.run
  );
  assert.deepEqual(resolved,tenantB);
+});
+
+test("unverified mapped seller domain is rejected without default-tenant fallback",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[{...tenantA,verification_status:"pending"}]};
+  throw new Error("Unexpected tenant query: "+sql);
+ });
+ const resolved=await resolveTenantWithQuery(
+  {hostname:"pending-store.example",headers:{}},
+  {id:"user-a",role:"manager"},
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+test("unknown host cannot inherit a user's default tenant",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
+  throw new Error("Unknown hosts must not trigger default tenant lookup");
+ });
+ const resolved=await resolveTenantWithQuery(
+  {hostname:"unregistered.example",headers:{}},
+  {id:"user-b",role:"manager"},
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
 });
