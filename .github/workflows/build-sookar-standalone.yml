@@ -1,6 +1,19 @@
 name: Build Sookar standalone distributions
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "apps/**"
+      - "database/**"
+      - "packages/**"
+      - "deployments/standalone/**"
+      - "docker-compose.production.yml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/build-sookar-standalone.yml"
   push:
     branches:
       - feature/sookar-dual-standalone-packages
