@@ -37,12 +37,14 @@ function create() {
   const payload=path.join(tmp,"payload");
   fs.mkdirSync(payload,{recursive:true});
   const files={};
+  const fileSizes={};
   for(const p of changed) {
     const bytes=execFileSync("git",["show",sourceCommit+":"+p],{maxBuffer:128*1024*1024});
     const dest=path.join(payload,p);
     fs.mkdirSync(path.dirname(dest),{recursive:true});
     fs.writeFileSync(dest,bytes,{mode:0o600});
     files[p]=crypto.createHash("sha256").update(bytes).digest("hex");
+    fileSizes[p]=bytes.length;
   }
   const manifest={
     format_version:1,
@@ -55,6 +57,7 @@ function create() {
     base_commit:baseCommit,
     release_notes:notes,
     files,
+    file_sizes:fileSizes,
     delete:[]
   };
   fs.writeFileSync(path.join(tmp,"manifest.json"),JSON.stringify(manifest,null,2)+"\n");
