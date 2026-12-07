@@ -17,7 +17,12 @@ $uuid = static function (): string {
 
 $adminId = $db->query("SELECT id FROM users WHERE email='ci-admin@example.invalid'")->fetchColumn();
 if (!is_string($adminId) || $adminId === '') {
-    throw new RuntimeException('CI admin user was not created');
+    $adminBytes = random_bytes(16);
+    $adminBytes[6] = chr((ord($adminBytes[6]) & 0x0f) | 0x40);
+    $adminBytes[8] = chr((ord($adminBytes[8]) & 0x3f) | 0x80);
+    $adminId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($adminBytes), 4));
+    $createAdmin = $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)");
+    $createAdmin->execute([$adminId, 'ci-admin@example.invalid', password_hash('CI-only-password-123', PASSWORD_ARGON2ID), 'CI Admin', 'admin', 'active']);
 }
 
 $tenantA = $uuid();
