@@ -16,6 +16,22 @@ jobs:
   verify-and-package:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: naf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d naf_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/naf_test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -33,6 +49,9 @@ jobs:
 
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Apply migrations to isolated CI database
+        run: pnpm --filter @naf/api migrate
 
       - name: API tests
         run: pnpm --filter @naf/api test
@@ -55,7 +74,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          if git ls-files | grep -E '(^|/)\.env($|\\.)' | grep -vE '(^|/)\.env\\.example$'; then
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$'; then
             echo "Refusing to package tracked environment or secret files."
             exit 1
           fi
