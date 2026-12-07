@@ -22,7 +22,7 @@ function create() {
   const base=arg("--base");
   const commit=arg("--commit","HEAD");
   const notes=process.argv.flatMap((x,i)=>x==="--note"&&process.argv[i+1]?[process.argv[i+1]]:[]);
-  if(!/^\\d+\\.\\d+\\.\\d+$/.test(version)||!/^([a-f0-9]{40})$/i.test(base)) {
+  if(!/^\d+\.\d+\.\d+$/.test(version)||!/^([a-f0-9]{40})$/i.test(base)) {
     throw new Error("Usage: node scripts/create-update-package.mjs create --version 1.0.1 --base <deployed-sha> [--commit <sha>] [--note <text>]");
   }
   run("git",["fetch","--no-tags","origin","main"]);
@@ -30,10 +30,10 @@ function create() {
   const baseCommit=run("git",["rev-parse",base]);
   run("git",["merge-base","--is-ancestor",baseCommit,sourceCommit]);
   run("git",["merge-base","--is-ancestor",sourceCommit,"origin/main"]);
-  const changes=run("git",["diff","--name-status",baseCommit,sourceCommit]).split("\\n").filter(Boolean);
-  const unsupported=changes.filter(line=>/^(?:D|R\\d*|C\\d*)\\t/.test(line));
+  const changes=run("git",["diff","--name-status",baseCommit,sourceCommit]).split("\n").filter(Boolean);
+  const unsupported=changes.filter(line=>/^(?:D|R\d*|C\d*)\t/.test(line));
   if(unsupported.length) throw new Error("ZIP update packages do not delete or rename files: "+unsupported.join(", "));
-  const changed=run("git",["diff","--name-only","--diff-filter=AMT",baseCommit,sourceCommit]).split("\\n").filter(Boolean).sort();
+  const changed=run("git",["diff","--name-only","--diff-filter=AMT",baseCommit,sourceCommit]).split("\n").filter(Boolean).sort();
   if(!changed.length||changed.length>2000) throw new Error("The changed-file count must be between 1 and 2000.");
   for(const p of changed) if(!allowed(p)) throw new Error("File is outside the update package allowlist: "+p);
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"naf-update-"));
@@ -68,7 +68,7 @@ function create() {
       file_sizes:fileSizes,
       delete:[]
     };
-    fs.writeFileSync(path.join(tmp,"manifest.json"),JSON.stringify(manifest,null,2)+"\\n");
+    fs.writeFileSync(path.join(tmp,"manifest.json"),JSON.stringify(manifest,null,2)+"\n");
     const outDir=path.resolve("dist");
     fs.mkdirSync(outDir,{recursive:true});
     const zip=path.join(outDir,"naf-platform-"+version+"-update.zip");
@@ -78,7 +78,7 @@ function create() {
     const zipSize=fs.statSync(zip).size;
     if(zipSize>256*1024*1024){fs.unlinkSync(zip);throw new Error("Compressed ZIP exceeds the 256 MiB upload limit.");}
     const hash=crypto.createHash("sha256").update(fs.readFileSync(zip)).digest("hex");
-    fs.writeFileSync(zip+".sha256",hash+"  "+path.basename(zip)+"\\n");
+    fs.writeFileSync(zip+".sha256",hash+"  "+path.basename(zip)+"\n");
     console.log(JSON.stringify({zip,sha256:hash,version,source_commit:sourceCommit,base_commit:baseCommit,file_count:changed.length,migrations:changed.filter(x=>x.startsWith("database/migrations/"))},null,2));
   } finally {
     fs.rmSync(tmp,{recursive:true,force:true});
