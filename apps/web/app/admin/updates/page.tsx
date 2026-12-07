@@ -44,7 +44,7 @@ export default function UpdatesPage(){
  async function loadPackages(){try{const result=await api<{items:UpdatePackage[]}>("/api/platform/packages");setPackages(result.items||[])}catch(e){setPackageError(e instanceof Error?e.message:"فهرست بسته‌های نسخه دریافت نشد")}}
  useEffect(()=>{load(); loadGithubConnection(); loadDatabase(); loadPackages()},[load]);
  async function loadGithubConnection(){try{setGithubConnection(await api("/api/platform/github-connection"))}catch(e){setGithubMessage(e instanceof Error?e.message:"وضعیت اتصال GitHub دریافت نشد")}}
- useEffect(()=>{const id=window.setInterval(()=>{if(status?.running||status?.updateAvailable){load();loadDatabase()}},4000);return()=>window.clearInterval(id)},[status,load]);
+ useEffect(()=>{const id=window.setInterval(()=>{if(status?.running||status?.updateAvailable||packages.some(item=>item.status==="installing")){load();loadDatabase();loadPackages()}},4000);return()=>window.clearInterval(id)},[status,packages,load]);
  const buildSuccess=status?.run?.conclusion==="success";
  const deployedHttpsSuccess=Boolean(status?.stages.some(stage=>stage.steps.some(step=>step.name==="Verify public HTTPS endpoint"&&step.conclusion==="success")));
  const success=Boolean(buildSuccess&&deployedHttpsSuccess&&status?.deployedSha&&status.deployedSha===status.run?.sha);
