@@ -205,7 +205,8 @@ jobs:
           mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar < deployments/standalone/php-mysql/database/install.sql
           php -r '
             $config = [
-              "app" => ["name"=>"Sookar", "version"=>"2.0.0", "secret"=>bin2hex(random_bytes(48)), "timezone"=>"UTC"],
+              "app" => ["name"=>"Sookar", "version"=>"2.0.0", "secret"=>bin2hex(random_bytes(48)), "otp_pepper"=>bin2hex(random_bytes(32)), "timezone"=>"UTC"],
+              "sms" => ["kavenegar_api_key"=>"", "kavenegar_sender"=>""],
               "database" => ["host"=>"127.0.0.1", "port"=>3306, "name"=>"sookar", "user"=>"sookar", "password"=>getenv("DB_PASSWORD")]
             ];
             file_put_contents("deployments/standalone/php-mysql/var/config.php", "<?php return ".var_export($config, true).";");
@@ -233,6 +234,11 @@ jobs:
             sleep 1
           done
           grep -q '"status":"ok"' /tmp/health.json
+          php -r 'require "src/bootstrap.php"; if (Sookar\Security\Otp::normalizePhone("۰۹۱۲۳۴۵۶۷۸۹") !== "09123456789") exit(1); if (Sookar\Security\Otp::normalizePhone("+98 912 345 6789") !== "09123456789") exit(2); if (Sookar\Security\Otp::normalizePhone("02112345678") !== "") exit(3);'
+          OTP_BAD_PHONE="$(curl -sS -o /tmp/otp-bad-phone.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"phone":"02112345678"}' http://127.0.0.1:8088/api/auth/otp/request)"
+          test "$OTP_BAD_PHONE" = "400"
+          OTP_BAD_CODE="$(curl -sS -o /tmp/otp-bad-code.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"phone":"09123456789","code":"123"}' http://127.0.0.1:8088/api/auth/otp/verify)"
+          test "$OTP_BAD_CODE" = "400"
           curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/captcha.json
           TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); echo $d["challenge"];')"
           ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
@@ -244,6 +250,7 @@ jobs:
           grep -q '"canManageRoles":true' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"groupKey":"ops-team","title":"گروه عملیات"}' http://127.0.0.1:8088/api/identity/groups | grep -q '"group_key":"ops-team"'
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
       - name: Validate installer and SQL package files
         run: |
