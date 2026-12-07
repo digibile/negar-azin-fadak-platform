@@ -379,7 +379,7 @@ platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePl
     finalPath=updatePackagePath(id);
     await fs.rename(upload.temp,finalPath);
     const inserted=await query(
-      "insert into platform_update_packages(id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_by) values($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,'uploaded',$13) returning id,version,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at",
+      "insert into platform_update_packages(id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_by) values($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,'uploaded',$13) returning id,version,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,deploy_to_digibile,status,uploaded_at",
       [id,meta.version,meta.package_name,meta.source_commit,meta.base_commit,meta.description,JSON.stringify(meta.release_notes),JSON.stringify(meta.files),meta.migration_files,upload.sha256,upload.size,Object.keys(meta.files).length,(req as any).user?.id||null]
     );
     res.status(201).json({package:inserted.rows[0],message:"بسته دریافت و ساختار آن بررسی شد؛ هنوز هیچ تغییری روی سامانه نصب نشده است."});
@@ -393,7 +393,7 @@ platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePl
 
 platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission("platform:update"),asyncHandler(async(_req,res)=>{
   const githubToken=await token();
-  const packages=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
+  const packages=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,deploy_to_digibile,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
   if(githubToken){
     try{
       const deployed=await resolveDeployedSha(githubToken);
@@ -408,10 +408,14 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
         }
         if(run.conclusion==="success"){
           const jobData=await github("/repos/"+ownerRepo+"/actions/runs/"+run.id+"/jobs?per_page=100",{},githubToken);
-          const steps=(jobData.jobs||[]).flatMap((job:any)=>job.steps||[]);
+          const jobs=jobData.jobs||[];
+          const deployJob=jobs.find((job:any)=>job.name==="deploy");
+          const digibileJob=jobs.find((job:any)=>job.name==="publish-digibile-template");
+          const steps=deployJob?.steps||[];
           const required=["Deploy with rollback","Production health and release check","Verify public HTTPS endpoint"];
           const deploymentVerified=required.every(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success"));
-          if(deploymentVerified&&deployed&&String(item.source_commit).trim()===deployed){
+          const digibileVerified=!item.deploy_to_digibile||digibileJob?.conclusion==="success";
+          if(deploymentVerified&&digibileVerified&&deployed&&String(item.source_commit).trim()===deployed){
             await query("update platform_update_packages set status='applied',completed_at=coalesce(completed_at,now()),failure_reason=null where id=$1",[item.id]);
             await fs.unlink(updatePackagePath(item.id)).catch(()=>{});
           }else{
@@ -421,7 +425,7 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
       }
     }catch{}
   }
-  const fresh=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
+  const fresh=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,deploy_to_digibile,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
   res.json({items:fresh.rows});
 }));
 platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requirePlatformAdmin,requirePermission("platform:update"),asyncHandler(async(req,res)=>{
@@ -445,7 +449,8 @@ platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requ
   if(Number(comparison.ahead_by||0)<1||Number(comparison.behind_by||0)>0)return res.status(409).json({error:"نسخه داخل بسته جلوتر از نسخه نصب‌شده نیست یا در تاریخچه main قرار ندارد"});
   const runs=await github("/repos/"+ownerRepo+"/actions/workflows/"+encodeURIComponent(workflow)+"/runs?branch=main&per_page=30",{},githubToken);
   if((runs.workflow_runs||[]).some((run:any)=>activeStatuses.includes(run.status)))return res.status(409).json({error:"یک اجرای دیگر در مسیر انتشار فعال است؛ پس از پایان آن دوباره اقدام کنید"});
-  const claimed=await query("update platform_update_packages set status='installing',install_requested_at=now(),completed_at=null,failure_reason=null where id=$1 and status in ('uploaded','failed') returning id",[id]);
+  const deployToDigibile=req.body?.deployToDigibile===true;
+  const claimed=await query("update platform_update_packages set status='installing',deploy_to_digibile=$2,install_requested_at=now(),completed_at=null,failure_reason=null where id=$1 and status in ('uploaded','failed') returning id",[id,deployToDigibile]);
   if(!claimed.rowCount)return res.status(409).json({error:"وضعیت بسته تغییر کرده است؛ صفحه را تازه‌سازی کنید"});
   const oneTimeToken=crypto.randomBytes(32).toString("base64url");
   try{
@@ -455,7 +460,7 @@ platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requ
       body:JSON.stringify({ref:"main",inputs:{
         target_sha:String(pkg.source_commit).trim(),
         deploy_to_server:true,
-        deploy_to_digibile:false,
+        deploy_to_digibile:deployToDigibile,
         requested_by:String((req as any).user?.id||"management-panel"),
         update_package_id:id,
         update_package_token:oneTimeToken
