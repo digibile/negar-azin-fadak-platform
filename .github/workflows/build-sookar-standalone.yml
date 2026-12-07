@@ -215,8 +215,10 @@ jobs:
             require "deployments/standalone/php-mysql/src/bootstrap.php";
             $hash = password_hash("CI-only-password-123", PASSWORD_ARGON2ID);
             $db = Sookar\Database\Database::connection();
-            $q = $db->prepare("INSERT INTO users(email,password_hash,full_name,role,status) VALUES(?,?,?,?,?)");
-            $q->execute(["ci-admin@example.invalid",$hash,"CI Admin","admin","active"]);
+            $bytes = random_bytes(16); $bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40); $bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+            $id = vsprintf("%s%s-%s-%s-%s-%s%s%s", str_split(bin2hex($bytes), 4));
+            $q = $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)");
+            $q->execute([$id,"ci-admin@example.invalid",$hash,"CI Admin","admin","active"]);
           '
       - name: Smoke test health, captcha, password login, session and logout
         shell: bash
