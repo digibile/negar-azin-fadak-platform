@@ -126,6 +126,7 @@ jobs:
           bash -n deployments/standalone/node-postgres/install.sh
           bash -n deployments/standalone/node-postgres/backup.sh
           bash -n deployments/standalone/node-postgres/upgrade.sh
+          bash -n deployments/standalone/node-postgres/restore.sh
           docker compose -f docker-compose.production.yml config --quiet
       - name: Assemble offline-source installation ZIP
         shell: bash
