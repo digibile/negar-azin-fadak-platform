@@ -25,7 +25,8 @@ chmod +x deployments/standalone/node-postgres/*.sh
 
 - مشاهده وضعیت: `docker compose -f docker-compose.production.yml ps`
 - گزارش‌ها: `docker compose -f docker-compose.production.yml logs --tail=150`
-- پشتیبان‌گیری: `./deployments/standalone/node-postgres/backup.sh`
+- پشتیبان‌گیری دیتابیس، تنظیمات خصوصی و فایل‌های رسانه‌ای: `./deployments/standalone/node-postgres/backup.sh`
+- بازیابی دیتابیس و در صورت نیاز رسانه‌ها: `./deployments/standalone/node-postgres/restore.sh backups/sookar-db-TIMESTAMP.dump [backups/sookar-media-TIMESTAMP.tar.gz]`؛ پیش از بازیابی، نسخه فعلی هم به‌صورت خودکار پشتیبان‌گیری می‌شود و اسکریپت برای جایگزینی اطلاعات تأیید نام دیتابیس را می‌گیرد. فایل پشتیبان تنظیمات (`sookar-config-*.env`) جداگانه و پس از بازبینی دستی بازیابی شود.
 - ارتقا از سورس نسخه جدید: پس از جایگزینی فایل‌های برنامه با بسته جدید، `./deployments/standalone/node-postgres/upgrade.sh`
 
 پیش از هر ارتقا، اسکریپت از دیتابیس، فایل تنظیمات و رسانه‌ها نسخه پشتیبان می‌گیرد. بازیابی داده با `restore.sh` انجام می‌شود. بازگشت کد برنامه هنوز خودکار و اتمیک نیست؛ بسته قبلی را نگه دارید و برای rollback برنامه، فایل‌های همان نسخه را بازگردانید و سپس سرویس‌ها را rebuild کنید. rollback خودکار تغییرات schema هنوز جزو قابلیت‌های تکمیل‌شده نیست.
