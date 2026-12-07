@@ -198,6 +198,15 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
  const counts=new Map<string,number>();
  for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
  for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
+ const visibleChildren=(await query(`select c.menu_key
+  from menu_items c
+  join menu_items p on p.id=c.parent_id
+  left join menu_item_panels mip on mip.menu_item_id=c.id and mip.panel_code='admin'
+  where p.menu_key=any($1) and c.is_active=true
+    and (mip.menu_item_id is null or mip.is_visible=true)`,[panelKeys])).rows;
+ assert.equal(visibleChildren.length,148,"the admin menu must expose exactly the 148 canonical children, with no legacy duplicates");
+ assert.equal(new Set(visibleChildren.map((x:any)=>x.menu_key)).size,148,"visible canonical menu keys must be unique");
+ assert.ok(visibleChildren.every((x:any)=>String(x.menu_key).startsWith("panel-")),"legacy menu records must not leak into the canonical panel tree");
  const hidden=(await query(`select count(*)::int as n from menu_items m join menu_item_panels p on p.menu_item_id=m.id
   where m.menu_key=any($1) and p.panel_code='admin' and p.is_visible=false`,[nestedMenuKeys])).rows[0].n;
  assert.equal(hidden,30,"30 operational module records must not duplicate the 148 functional links in the admin menu");
