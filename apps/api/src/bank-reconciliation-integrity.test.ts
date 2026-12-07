@@ -3,7 +3,6 @@ import test from "node:test";
 import fs from "node:fs";
 
 const operations=fs.readFileSync(new URL("./accounting-finance-operations.ts",import.meta.url),"utf8");
-const treasury=fs.readFileSync(new URL("./treasury-bank.ts",import.meta.url),"utf8");
 const reconciliationMigration=fs.readFileSync(new URL("../../../database/migrations/165_accounting_bank_statement_line_reconciliation.sql",import.meta.url),"utf8");
 
 test("ignored bank statement rows do not block reconciliation completion",()=>{
@@ -23,7 +22,7 @@ test("reconciliation status changes lock the parent record inside a transaction"
  const statusStart=operations.indexOf('router.patch("/api/accounting-finance/bank-reconciliations/:id/status"');
  const route=operations.slice(statusStart);
  const begin=route.indexOf('await client.query("begin")');
- const lock=route.indexOf('for update',[begin]);
+ const lock=route.indexOf("for update",begin);
  const update=route.indexOf('update accounting_bank_reconciliations set status=',lock);
  const commit=route.indexOf('await client.query("commit")',update);
  assert.ok(begin>=0&&lock>begin&&update>lock&&commit>update);
