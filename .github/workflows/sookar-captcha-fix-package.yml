@@ -1,0 +1,53 @@
+name: Sookar captcha standalone patch package
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/web/next.config.ts"
+      - "apps/web/package.json"
+      - "apps/web/scripts/start-standalone.sh"
+      - "apps/web/README.standalone.md"
+      - ".github/workflows/sookar-captcha-fix-package.yml"
+  push:
+    branches:
+      - "fix/sookar-standalone-captcha-runtime-2026-12-07"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate patch files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          bash -n apps/web/scripts/start-standalone.sh
+          node -e "JSON.parse(require('fs').readFileSync('apps/web/package.json','utf8'))"
+          grep -q '127.0.0.1:4000' apps/web/next.config.ts
+          grep -q 'output: "standalone"' apps/web/next.config.ts
+
+      - name: Assemble ZIP
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p dist
+          zip -j dist/sookar-captcha-standalone-fix.zip \
+            apps/web/next.config.ts \
+            apps/web/package.json \
+            apps/web/scripts/start-standalone.sh \
+            apps/web/README.standalone.md
+          sha256sum dist/sookar-captcha-standalone-fix.zip
+
+      - name: Upload ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-captcha-standalone-fix
+          path: dist/sookar-captcha-standalone-fix.zip
+          if-no-files-found: error
+          retention-days: 30
