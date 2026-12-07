@@ -12,6 +12,7 @@ on:
       - "apps/web/**"
       - "apps/api/**"
       - "database/**"
+      - "scripts/**"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
