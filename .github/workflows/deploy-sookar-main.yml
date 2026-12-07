@@ -441,6 +441,9 @@ jobs:
             [ "$i" = "45" ] && exit 1
             sleep 4
           done
+          printf '%s\n' "$PREVIOUS" > "$BASE/.last-good-release.tmp"
+          chmod 600 "$BASE/.last-good-release.tmp"
+          mv -f "$BASE/.last-good-release.tmp" "$BASE/.last-good-release"
           ln -sfn "$RELEASE" "$CURRENT"
           rm -f "$BASE/negar-platform.tar.gz"
           trap - ERR
@@ -812,6 +815,44 @@ jobs:
             if(p.length===0||copied.length===0||local.length===0||categories.length===0||linked.length>0)process.exit(1);
           '
           echo "SOOKAR_LOCAL_CATALOG_MATERIALIZED_AND_VERIFIED"
+
+      - name: Roll back release after failed post-deploy verification
+        if: \${{ failure() && (inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
+        shell: bash
+        env:
+          RELEASE_SHA: \${{ inputs.target_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          HOST='\${{ secrets.DEPLOY_USER }}@\${{ secrets.DEPLOY_HOST }}'
+          PORT='\${{ secrets.DEPLOY_PORT }}'
+          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
+          set -euo pipefail
+          BASE=/home/sookar/domains/sookar.ir/negar-platform
+          CURRENT="$BASE/current"
+          TARGET="$BASE/releases/$RELEASE_SHA"
+          ACTIVE="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+          if [ "$ACTIVE" != "$TARGET" ]; then
+            echo "POST_DEPLOY_ROLLBACK_NOT_REQUIRED"
+            exit 0
+          fi
+          PREVIOUS="$(cat "$BASE/.last-good-release" 2>/dev/null || true)"
+          case "$PREVIOUS" in
+            "$BASE"/releases/*) ;;
+            *) echo "Last known good release pointer is missing or unsafe."; exit 41 ;;
+          esac
+          test -d "$PREVIOUS" || { echo "Last known good release directory is missing."; exit 42; }
+          cd "$PREVIOUS"
+          docker compose -p naf-sookar -f docker-compose.production.yml up -d --build --remove-orphans
+          ln -sfn "$PREVIOUS" "$CURRENT"
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:4000/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:3100/ >/dev/null 2>&1; then break; fi
+            [ "$i" = "45" ] && exit 43
+            sleep 4
+          done
+          test "$(readlink -f "$CURRENT")" = "$PREVIOUS"
+          echo "POST_DEPLOY_RELEASE_ROLLBACK_OK"
+          REMOTE
+
 
   publish-digibile-template:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-digibile]')) }}
