@@ -256,14 +256,14 @@ jobs:
           grep -q 'identity.group.created' /tmp/identity-audit.json
           php -r '
             require "src/bootstrap.php";
-            $db=Sookar\\Database\\Database::connection();
+            $db=Sookar\Database\Database::connection();
             $id=bin2hex(random_bytes(16));$id[12]="4";$id[16]="8";
             $id=substr($id,0,8)."-".substr($id,8,4)."-".substr($id,12,4)."-".substr($id,16,4)."-".substr($id,20);
             $hash=password_hash("Auditor-only-password-123", PASSWORD_ARGON2ID);
             $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)")->execute([$id,"auditor@example.invalid",$hash,"CI Auditor","auditor","active"]);
             $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["private-admin-team","Private Admin Team"]);
             $adminGroup=(int)$db->lastInsertId();
-            $adminId=$db->query("SELECT id FROM users WHERE email=\'ci-admin@example.invalid\'")->fetchColumn();
+            $adminLookup=$db->prepare("SELECT id FROM users WHERE email=?");$adminLookup->execute(["ci-admin@example.invalid"]);$adminId=$adminLookup->fetchColumn();
             $db->prepare("INSERT INTO identity_group_members(group_id,user_id) VALUES(?,?)")->execute([$adminGroup,$adminId]);
             $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["auditor-team","Auditor Team"]);
             $auditorGroup=(int)$db->lastInsertId();
