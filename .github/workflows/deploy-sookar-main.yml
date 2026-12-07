@@ -818,14 +818,14 @@ jobs:
           echo "SOOKAR_LOCAL_CATALOG_MATERIALIZED_AND_VERIFIED"
 
       - name: Roll back release after failed post-deploy verification
-        if: \${{ failure() && (inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
+        if: ${{ failure() && ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
         shell: bash
         env:
-          RELEASE_SHA: \${{ inputs.target_sha || github.sha }}
+          RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
         run: |
           set -euo pipefail
-          HOST='\${{ secrets.DEPLOY_USER }}@\${{ secrets.DEPLOY_HOST }}'
-          PORT='\${{ secrets.DEPLOY_PORT }}'
+          HOST='${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}'
+          PORT='${{ secrets.DEPLOY_PORT }}'
           ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
           set -euo pipefail
           BASE=/home/sookar/domains/sookar.ir/negar-platform
