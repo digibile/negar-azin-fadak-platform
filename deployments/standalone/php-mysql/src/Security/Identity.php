@@ -36,7 +36,7 @@ final class Identity {
   if($path==='/api/identity/roles'&&$method==='POST'){
    self::guard($r,'identity.roles.manage',true);$b=$r->json();$key=(string)($b['roleKey']??'');$title=trim((string)($b['title']??''));
    if(!preg_match('/^[a-z][a-z0-9_-]{1,40}$/D',$key)||$title==='')Response::json(['error'=>'شناسه نقش یا عنوان نامعتبر است'],400);
-   try{$q=$db->prepare('INSERT INTO identity_roles(role_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);Response::json(['roleKey'=>$key,'title'=>$title],201);}
+   try{$q=$db->prepare('INSERT INTO identity_roles(role_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);Audit::record(self::user(),'identity.role.created','role',$key,['title'=>$title]);Response::json(['roleKey'=>$key,'title'=>$title],201);}
    catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه نقش قبلاً ثبت شده است'],409);throw $e;}
   }
   if(preg_match('#^/api/identity/roles/([a-z][a-z0-9_-]{1,40})/permissions$#D',$path,$m)&&$method==='PUT'){
@@ -48,7 +48,7 @@ final class Identity {
     if($keys){$marks=implode(',',array_fill(0,count($keys),'?'));$q=$db->prepare("SELECT permission_key FROM identity_permissions WHERE is_active=1 AND permission_key IN ($marks)");$q->execute($keys);if(count($q->fetchAll())!==count($keys)){$db->rollBack();Response::json(['error'=>'یک یا چند مجوز معتبر نیست یا غیرفعال است'],400);}}
     $q=$db->prepare('DELETE FROM identity_role_permissions WHERE role_key=?');$q->execute([$m[1]]);
     if($keys){$q=$db->prepare('INSERT INTO identity_role_permissions(role_key,permission_key,granted) VALUES '.implode(',',array_fill(0,count($keys),'(?,?,1)')));$args=[];foreach($keys as $k){$args[]=$m[1];$args[]=$k;}$q->execute($args);}
-    $db->commit();Response::json(['roleKey'=>$m[1],'permissionKeys'=>$keys]);
+    $db->commit();Audit::record(self::user(),'identity.role.permissions_replaced','role',$m[1],['permissionKeys'=>$keys]);Response::json(['roleKey'=>$m[1],'permissionKeys'=>$keys]);
    }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
   }
   if(preg_match('#^/api/identity/users/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$#iD',$path,$m)&&$method==='PATCH'){
@@ -57,17 +57,17 @@ final class Identity {
    if(!self::admin($actor)&&(isset($b['role'])||isset($b['status'])))Response::json(['error'=>'تغییر نقش یا وضعیت فقط برای مدیر سامانه مجاز است'],403);
    if(isset($b['role'])){$q=$db->prepare('SELECT 1 FROM identity_roles WHERE role_key=? AND is_active=1');$q->execute([(string)$b['role']]);if(!$q->fetchColumn())Response::json(['error'=>'نقش معتبر نیست'],400);$sets[]='role=?';$args[]=$b['role'];}
    if(isset($b['status'])){if(!in_array($b['status'],['active','pending','suspended'],true))Response::json(['error'=>'وضعیت حساب معتبر نیست'],400);$sets[]='status=?';$args[]=$b['status'];}
-   if(!$sets)Response::json(['error'=>'هیچ تغییری ارسال نشده است'],400);$args[]=$m[1];$q=$db->prepare('UPDATE users SET '.implode(',',$sets).' WHERE id=?');$q->execute($args);
+   if(!$sets)Response::json(['error'=>'هیچ تغییری ارسال نشده است'],400);$args[]=$m[1];$q=$db->prepare('UPDATE users SET '.implode(',',$sets).' WHERE id=?');$q->execute($args);if($q->rowCount()>0)Audit::record($actor,'identity.user.updated','user',$m[1],['fields'=>array_values(array_map(static fn($v)=>str_replace('=?','',$v),$sets))]);
    $q=$db->prepare('SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');$q->execute([$m[1]]);$out=$q->fetch();if(!$out)Response::json(['error'=>'کاربر پیدا نشد'],404);Response::json($out);
   }
   if(preg_match('#^/api/identity/sessions/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})/revoke$#iD',$path,$m)&&$method==='POST'){
    $u=self::guard($r,'identity.users.write');$sql=self::admin($u)?'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL':'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND revoked_at IS NULL';
-   $q=$db->prepare($sql);$q->execute(self::admin($u)?[$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Response::json(['ok'=>true]);
+   $q=$db->prepare($sql);$q->execute(self::admin($u)?[$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Audit::record($u,'identity.session.revoked','session',$m[1]);Response::json(['ok'=>true]);
   }
   if($path==='/api/identity/groups'&&$method==='POST'){
    self::guard($r,'identity.users.write');$b=$r->json();$key=(string)($b['groupKey']??'');$title=trim((string)($b['title']??''));
    if(!preg_match('/^[a-z][a-z0-9_-]{1,40}$/D',$key)||$title==='')Response::json(['error'=>'شناسه گروه یا عنوان نامعتبر است'],400);
-   try{$q=$db->prepare('INSERT INTO identity_groups(group_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);Response::json(['id'=>(int)$db->lastInsertId(),'group_key'=>$key,'title'=>$title],201);}
+   try{$q=$db->prepare('INSERT INTO identity_groups(group_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);$groupId=(int)$db->lastInsertId();Audit::record(self::user(),'identity.group.created','group',(string)$groupId,['groupKey'=>$key]);Response::json(['id'=>$groupId,'group_key'=>$key,'title'=>$title],201);}
    catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه گروه قبلاً ثبت شده است'],409);throw $e;}
   }
   if(preg_match('#^/api/identity/groups/([0-9]+)/members$#D',$path,$m)&&$method==='POST'){
@@ -76,11 +76,12 @@ final class Identity {
    $q=$db->prepare('SELECT id FROM identity_groups WHERE id=? AND is_active=1');$q->execute([(int)$m[1]]);if(!$q->fetch())Response::json(['error'=>'گروه فعال پیدا نشد'],404);
    $q=$db->prepare('SELECT id FROM users WHERE id=?');$q->execute([$userId]);if(!$q->fetch())Response::json(['error'=>'کاربر پیدا نشد'],404);
    $q=$db->prepare('INSERT IGNORE INTO identity_group_members(group_id,user_id) VALUES(?,?)');$q->execute([(int)$m[1],$userId]);
+   if($q->rowCount()>0)Audit::record(self::user(),'identity.group.member_added','group',(string)$m[1],['userId'=>$userId]);
    Response::json(['group_id'=>(int)$m[1],'user_id'=>$userId,'alreadyMember'=>$q->rowCount()===0],201);
   }
   if(preg_match('#^/api/identity/groups/([0-9]+)/members/([0-9a-f-]{36})$#iD',$path,$m)&&$method==='DELETE'){
    self::guard($r,'identity.users.write');$q=$db->prepare('DELETE FROM identity_group_members WHERE group_id=? AND user_id=?');$q->execute([(int)$m[1],$m[2]]);
-   if(!$q->rowCount())Response::json(['error'=>'عضویت گروه پیدا نشد'],404);Response::json(['ok'=>true]);
+   if(!$q->rowCount())Response::json(['error'=>'عضویت گروه پیدا نشد'],404);Audit::record(self::user(),'identity.group.member_removed','group',(string)$m[1],['userId'=>$m[2]]);Response::json(['ok'=>true]);
   }
   return false;
  }
