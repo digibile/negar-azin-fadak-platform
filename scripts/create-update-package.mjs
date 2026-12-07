@@ -28,9 +28,10 @@ function create() {
   const sourceCommit=run("git",["rev-parse",commit]);
   const baseCommit=run("git",["rev-parse",base]);
   run("git",["merge-base","--is-ancestor",baseCommit,sourceCommit]);
-  const deleted=run("git",["diff","--name-only","--diff-filter=D",baseCommit,sourceCommit]).split("\n").filter(Boolean);
-  if(deleted.length) throw new Error("ZIP update packages do not delete files. Handle removals through an explicit reviewed migration: "+deleted.join(", "));
-  const changed=run("git",["diff","--name-only","--diff-filter=ACMRT",baseCommit,sourceCommit]).split("\n").filter(Boolean).sort();
+  const changes=run("git",["diff","--name-status",baseCommit,sourceCommit]).split("\n").filter(Boolean);
+  const unsupported=changes.filter(line=>/^(?:D|R\\d*|C\\d*)\\t/.test(line));
+  if(unsupported.length) throw new Error("ZIP update packages do not delete or rename files: "+unsupported.join(", "));
+  const changed=run("git",["diff","--name-only","--diff-filter=AMT",baseCommit,sourceCommit]).split("\n").filter(Boolean).sort();
   if(!changed.length) throw new Error("No changed files exist between the supplied base and source commits.");
   for(const p of changed) if(!allowed(p)) throw new Error("File is outside the update package allowlist: "+p);
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),"naf-update-"));
