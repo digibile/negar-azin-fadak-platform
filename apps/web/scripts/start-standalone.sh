@@ -29,7 +29,7 @@ if [[ -d "$APP_DIR/public" && ! -e "$SERVER_DIR/public" ]]; then
 fi
 
 cd "$SERVER_DIR"
-export HOSTNAME="${HOSTNAME:-127.0.0.1}"
+export HOSTNAME="${NAF_WEB_HOSTNAME:-127.0.0.1}"
 export PORT="${PORT:-9260}"
 export API_INTERNAL_URL="${API_INTERNAL_URL:-http://127.0.0.1:4000}"
 exec node "$SERVER_FILE"
