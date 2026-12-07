@@ -7,7 +7,7 @@ const reconciliationMigration=fs.readFileSync(new URL("../../../database/migrati
 const tenantGuardMigration=fs.readFileSync(new URL("../../../database/migrations/184_bank_reconciliation_tenant_guard.sql",import.meta.url),"utf8");
 
 test("ignored bank statement rows do not block reconciliation completion",()=>{
- assert.ok(operations.includes('tx.reconciliation_status!=="ignored"'));
+ assert.ok(operations.includes("tx.reconciliation_status<>'ignored'"));
  assert.ok(operations.includes('unmatchedCount:transactions.rows.filter((v:any)=>v.reconciliation_status!=="ignored"'));
 });
 
