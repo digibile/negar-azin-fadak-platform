@@ -166,7 +166,7 @@ if(deployWorkflow.includes("github.event.head_commit.message")||deployWorkflow.i
 if(!deployWorkflow.includes("if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile }}"))throw new Error("Digibile deployment must require explicit manual workflow approval");
 if(!deployWorkflow.includes("Upload reviewable build artifact")||deployWorkflow.indexOf("Package exact SHA")>deployWorkflow.indexOf("Upload reviewable build artifact"))throw new Error("Build artifact must be packaged before review upload");
 if(deployWorkflow.includes("if: ${{ github.event_name == 'push' || inputs.deploy_to_server }}"))throw new Error("A normal main push must never bypass explicit production deployment approval");
-if(!deployWorkflow.includes("group: sookar-production-direct")||!deployWorkflow.includes("cancel-in-progress: false"))throw new Error("Production deployment must be serialized and never cancelled by a newer push");
+if(!deployWorkflow.includes("group: ${{ github.event_name == 'workflow_dispatch' && 'sookar-production-direct' || github.ref }}")||!deployWorkflow.includes("cancel-in-progress: false"))throw new Error("Production deployment must be serialized while independent CI refs remain concurrent");
 if(!deployWorkflow.includes("--exclude='.env.*'"))throw new Error("Release package must exclude environment files");
 if(deployWorkflow.includes("letsencrypt.sh request"))throw new Error("Production deployment must not request SSL certificates automatically; prevent rate-limit loops");
 if(!deployWorkflow.includes("-checkend 86400")||!deployWorkflow.includes('-checkhost sookar.ir'))throw new Error("Production deployment must validate the existing sookar.ir SSL certificate expiry and hostname");
