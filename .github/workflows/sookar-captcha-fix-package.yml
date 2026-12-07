@@ -8,6 +8,9 @@ on:
       - "apps/web/package.json"
       - "apps/web/scripts/start-standalone.sh"
       - "apps/web/README.standalone.md"
+      - "apps/api/src/human-check.ts"
+      - "apps/api/src/server.ts"
+      - "database/migrations/168_one_time_human_check_challenges.sql"
       - ".github/workflows/sookar-captcha-fix-package.yml"
   push:
     branches:
@@ -41,7 +44,10 @@ jobs:
             apps/web/next.config.ts \
             apps/web/package.json \
             apps/web/scripts/start-standalone.sh \
-            apps/web/README.standalone.md
+            apps/web/README.standalone.md \\
+            apps/api/src/human-check.ts \\
+            apps/api/src/server.ts \\
+            database/migrations/168_one_time_human_check_challenges.sql
           sha256sum dist/sookar-captcha-standalone-fix.zip
 
       - name: Upload ZIP artifact
