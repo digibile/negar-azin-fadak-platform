@@ -1,4 +1,4 @@
-import {Router,Request,Response,NextFunction} from "express";
+import {Router,type Request,type Response,type NextFunction} from "express";
 import {createWriteStream} from "node:fs";
 import {Transform} from "node:stream";
 import {pipeline} from "node:stream/promises";
@@ -266,7 +266,7 @@ const UPDATE_PACKAGE_MAX_FILES=2000;
 const updatePackageRoot=()=>path.resolve(process.env.PLATFORM_UPDATE_STORAGE_DIR||"/app/platform-updates","packages");
 function updatePackagePath(id:string){return path.join(updatePackageRoot(),id+".zip");}
 function allowedUpdatePath(p:string){
-  if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\\\")||p.split("/").some(x=>!x||x==="."||x===".."))return false;
+  if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\")||p.split("/").some(x=>!x||x==="."||x===".."))return false;
   if(["package.json","pnpm-lock.yaml","pnpm-workspace.yaml","docker-compose.production.yml","README.md","CHANGELOG.md"].includes(p))return true;
   return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/"].some(root=>p.startsWith(root));
 }
@@ -277,10 +277,10 @@ function inspectUpdatePackage(zipPath:string){
   try{execFileSync("unzip",["-t",zipPath],{stdio:"ignore",maxBuffer:8*1024*1024});}
   catch{throw Object.assign(new Error("ساختار ZIP یا CRC فایل معتبر نیست"),{status:400});}
   let entries:string[];
-  try{entries=unzipBuffer(["-Z1",zipPath],8*1024*1024).toString("utf8").split(/\\r?\\n/).filter(Boolean);}
+  try{entries=unzipBuffer(["-Z1",zipPath],8*1024*1024).toString("utf8").split(/\r?\n/).filter(Boolean);}
   catch{throw Object.assign(new Error("فهرست فایل‌های ZIP قابل خواندن نیست"),{status:400});}
   if(entries.length<2||entries.length>UPDATE_PACKAGE_MAX_FILES+1||new Set(entries).size!==entries.length)throw Object.assign(new Error("تعداد فایل‌های ZIP نامعتبر یا دارای ورودی تکراری است"),{status:400});
-  if(entries.some(x=>x.endsWith("/")||x.startsWith("/")||x.includes("\\\\")||x.split("/").some(p=>p===".."||p===".")))throw Object.assign(new Error("مسیر ناامن در ZIP شناسایی شد"),{status:400});
+  if(entries.some(x=>x.endsWith("/")||x.startsWith("/")||x.includes("\\")||x.split("/").some(p=>p===".."||p===".")))throw Object.assign(new Error("مسیر ناامن در ZIP شناسایی شد"),{status:400});
   let manifest:any;
   try{manifest=JSON.parse(unzipBuffer(["-p",zipPath,"manifest.json"],2*1024*1024).toString("utf8"));}
   catch{throw Object.assign(new Error("manifest.json وجود ندارد یا معتبر نیست"),{status:400});}
@@ -290,7 +290,7 @@ function inspectUpdatePackage(zipPath:string){
   const files=manifest.files,fileSizes=manifest.file_sizes;
   if(!files||typeof files!=="object"||Array.isArray(files)||!fileSizes||typeof fileSizes!=="object"||Array.isArray(fileSizes))throw Object.assign(new Error("فهرست فایل‌ها یا اندازه فایل‌ها در manifest موجود نیست"),{status:400});
   const names=Object.keys(files).sort();
-  if(!names.length||names.length>UPDATE_PACKAGE_MAX_FILES||Object.keys(fileSizes).sort().join("\\n")!==names.join("\\n"))throw Object.assign(new Error("تعداد یا ساختار فهرست فایل‌های بسته نامعتبر است"),{status:400});
+  if(!names.length||names.length>UPDATE_PACKAGE_MAX_FILES||Object.keys(fileSizes).sort().join("\n")!==names.join("\n"))throw Object.assign(new Error("تعداد یا ساختار فهرست فایل‌های بسته نامعتبر است"),{status:400});
   let total=0;
   for(const p of names){
     const size=fileSizes[p];
@@ -302,7 +302,7 @@ function inspectUpdatePackage(zipPath:string){
   const notes=Array.isArray(manifest.release_notes)?manifest.release_notes:[];
   if(notes.length>30||notes.some((x:any)=>typeof x!=="string"||x.length>1000))throw Object.assign(new Error("یادداشت‌های انتشار معتبر نیستند"),{status:400});
   const expected=["manifest.json",...names.map(p=>"payload/"+p)].sort();
-  if(entries.slice().sort().join("\\n")!==expected.join("\\n"))throw Object.assign(new Error("محتوای ZIP با فهرست manifest یکسان نیست"),{status:400});
+  if(entries.slice().sort().join("\n")!==expected.join("\n"))throw Object.assign(new Error("محتوای ZIP با فهرست manifest یکسان نیست"),{status:400});
   return {
     version:String(manifest.version),
     package_name:String(manifest.name),
