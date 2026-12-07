@@ -309,6 +309,7 @@ jobs:
           test -s "$RELEASE_DIR/apps/api/dist/server.js"
           test -s "$RELEASE_DIR/apps/api/dist/migrate.js"
           test -s "$RELEASE_DIR/database/migrations/168_one_time_human_check_challenges.sql"
+          test -s "$RELEASE_DIR/database/migrations/169_human_check_answer_hash.sql"
           cat > "$RELEASE_DIR/RELEASE-MANIFEST.txt" <<EOF
           release_id=${GITHUB_SHA}
           commit_sha=${GITHUB_SHA}
