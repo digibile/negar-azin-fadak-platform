@@ -105,6 +105,7 @@ jobs:
           set -euo pipefail
           [[ "$PACKAGE_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid update package ID."; exit 5; }
           [[ "$PACKAGE_TOKEN" =~ ^[A-Za-z0-9_-]{40,80}$ ]] || { echo "Missing or invalid one-time package token."; exit 6; }
+          echo "::add-mask::$PACKAGE_TOKEN"
           curl --fail --silent --show-error --connect-timeout 20 --max-time 300 \
             -H "Authorization: Bearer $PACKAGE_TOKEN" \
             "https://sookar.ir/api/platform/packages/$PACKAGE_ID/download" \
