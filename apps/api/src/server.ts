@@ -364,7 +364,8 @@ app.use(notFound);
 app.use(errorHandler);
 
 const port=Number(process.env.PORT||4000);
-const server=app.listen(port,()=>console.log("NAF API listening on",port));
+const host=process.env.HOST||"0.0.0.0";
+const server=app.listen(port,host,()=>console.log("NAF API listening on",host,port));
 const shutdown=async()=>{server.close();const {pool}=await import("./db.js");await pool.end();process.exit(0)};
 process.on("SIGTERM",shutdown);process.on("SIGINT",shutdown);
 const slaSweep=setInterval(()=>sweepSlaCases().catch(console.error),60000);
