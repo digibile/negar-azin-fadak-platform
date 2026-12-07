@@ -35,9 +35,9 @@ node apps/api/dist/migrate.js
 
 ## بسته کامل
 
-Workflow با نام `Verify and package Sookar full release` پس از تست و Build، فایل `sookar-full-release.zip` را به‌عنوان Artifact تولید می‌کند. بسته شامل سورس نسخه، خروجی Build وب و API، تمام migrationها و فایل نصب است؛ فایل‌های محیطی، رمزها و داده واقعی کاربران در بسته قرار نمی‌گیرند.
+Workflow مرکزی `Deploy Sookar Main Safely` پس از تست و Build، علاوه بر بسته سورس موجود، فایل `sookar-full-release.zip` را به‌عنوان Artifact تولید می‌کند. Workflow موازی ساخته نمی‌شود. بسته شامل سورس نسخه، خروجی Build وب و API، تمام migrationها و فایل نصب است؛ فایل‌های محیطی، رمزها و داده واقعی کاربران در بسته قرار نمی‌گیرند.
 
-فایل `install.sh` فقط نسخه را در مسیر نسخه‌دار زیر stage می‌کند:
+فایل `install.sh` وابستگی‌های تولیدی API را در نسخه جدید نصب می‌کند و نسخه را در مسیر نسخه‌دار زیر stage می‌کند. اجرای مهاجرت دیتابیس فقط با `APPLY_MIGRATIONS=1` و تأیید صریح تهیه پشتیبان امکان‌پذیر است:
 
 `/home/sookar/domains/sookar.ir/negar-platform/releases/<release-id>`
 

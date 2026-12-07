@@ -16,7 +16,7 @@ if [[ -z "$RELEASE_ID" || ! "$RELEASE_ID" =~ ^[A-Za-z0-9._-]+$ ]]; then
   exit 1
 fi
 
-for required in "package.json" "pnpm-lock.yaml" "apps/api/dist/server.js" "database/migrations"; do
+for required in "package.json" "pnpm-lock.yaml" "apps/api/dist/server.js" "apps/api/dist/migrate.js" "database/migrations/168_one_time_human_check_challenges.sql"; do
   if [[ ! -e "$SOURCE_DIR/$required" ]]; then
     echo "ERROR: required release file is missing: $required"
     exit 1
@@ -36,9 +36,7 @@ if [[ -e "$TARGET" ]]; then
 fi
 
 mkdir -p "$ROOT/releases" "$TARGET"
-tar -C "$SOURCE_DIR" \
-  --exclude=".env" --exclude="*/.env" --exclude="node_modules" --exclude=".git" \
-  -cf - . | tar -C "$TARGET" -xf -
+tar -C "$SOURCE_DIR" --exclude=".env" --exclude="*/.env" --exclude=".git" -cf - . | tar -C "$TARGET" -xf -
 
 if [[ ! -f "$TARGET/apps/api/dist/server.js" ]] ||
    ! find "$TARGET/apps/web/.next/standalone" -type f -path '*/apps/web/server.js' -print -quit | grep -q .; then
@@ -46,8 +44,33 @@ if [[ ! -f "$TARGET/apps/api/dist/server.js" ]] ||
   exit 1
 fi
 
+if ! command -v corepack >/dev/null 2>&1; then
+  echo "ERROR: Corepack is required to install API production dependencies"
+  exit 1
+fi
+
+(
+  cd "$TARGET"
+  corepack pnpm install --prod --frozen-lockfile
+)
+
+if [[ "${APPLY_MIGRATIONS:-0}" == "1" ]]; then
+  if [[ "${DATABASE_BACKUP_CONFIRMED:-0}" != "1" ]]; then
+    echo "ERROR: set DATABASE_BACKUP_CONFIRMED=1 only after taking a verified PostgreSQL backup"
+    exit 1
+  fi
+  if [[ -z "${DATABASE_URL:-}" ]]; then
+    echo "ERROR: DATABASE_URL is required when APPLY_MIGRATIONS=1"
+    exit 1
+  fi
+  (cd "$TARGET" && DATABASE_URL="$DATABASE_URL" node apps/api/dist/migrate.js)
+fi
+
 echo "Release staged successfully:"
 echo "$TARGET"
 echo
-echo "No database migration, process restart, symlink switch, or Nginx change was performed."
-echo "Keep the current production release active until the staged release is configured and health-tested."
+echo "The active current symlink, old releases, API process, web process, and Nginx were not changed."
+if [[ "${APPLY_MIGRATIONS:-0}" != "1" ]]; then
+  echo "Database migrations were not run. Back up PostgreSQL, then rerun with APPLY_MIGRATIONS=1 and DATABASE_BACKUP_CONFIRMED=1."
+fi
+echo "Keep the old production release active until the staged release is configured and health-tested."
