@@ -99,6 +99,7 @@ const operationalCodesBlock=modulePage.match(/const operationalModuleCodes\s*=\s
 const landingCodesBlock=modulePage.match(/const canonicalLandingCodes\s*=\s*\[([\s\S]*?)\];/);
 if(!routeRegistryBlock||!operationalCodesBlock||!landingCodesBlock)throw new Error("Unified module route registry could not be parsed");
 if(modulePage.includes("WORKSPACE_REGISTRY")||modulePage.includes("CANONICAL_LANDING_CODES")||modulePage.includes("CANONICAL_WORKSPACES")||modulePage.includes("GENERIC_OPERATIONAL_WORKSPACES")||modulePage.includes("const canonicalCodes"))throw new Error("Duplicate module dispatcher registries must be removed");
+if(operationalCodesBlock[1].includes("\"48-shipping-delivery\"")||!routeRegistryBlock[1].includes("\"48-shipping-delivery\": () => <LogisticsWorkspace />"))throw new Error("Shipping and delivery must use the existing logistics workspace, not the generic record placeholder");
 const declaredCodes=new Set([
  ...[...routeRegistryBlock[1].matchAll(/^\s*"([^"]+)"\s*:/gm)].map(match=>match[1]).filter(code=>!code.startsWith("panel:")),
  ...[operationalCodesBlock[1],landingCodesBlock[1]].flatMap(part=>[...part.matchAll(/"([^"]+)"/g)].map(match=>match[1])),
