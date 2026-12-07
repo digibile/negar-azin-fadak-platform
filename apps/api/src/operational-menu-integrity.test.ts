@@ -181,5 +181,5 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
  for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
  const hidden=(await query(`select count(*)::int as n from menu_items m join menu_item_panels p on p.menu_item_id=m.id
   where m.menu_key=any($1) and p.panel_code='admin' and p.is_visible=false`,[nestedMenuKeys])).rows[0].n;
- assert.equal(hidden,30,"operational module records must not duplicate the 144 functional links in the admin menu");
+ assert.equal(hidden,30,"30 operational module records must not duplicate the 144 functional links in the admin menu");
 });
