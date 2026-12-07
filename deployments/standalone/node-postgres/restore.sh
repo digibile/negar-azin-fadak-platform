@@ -9,13 +9,18 @@ fail(){ echo "ERROR: $*" >&2; exit 1; }
 dump="$1"
 media="${2:-}"
 [[ -f "$dump" && -s "$dump" ]] || fail "Database dump does not exist or is empty."
-if [[ -n "$media" ]]; then [[ -f "$media" && -s "$media" ]] || fail "Media archive does not exist or is empty."; fi
+if [[ -n "$media" ]]; then
+  [[ -f "$media" && -s "$media" ]] || fail "Media archive does not exist or is empty."
+  if tar -tzf "$media" | grep -Eq '(^/|(^|/)\\.\\.(/|$))'; then fail "Unsafe path found in media archive."; fi
+fi
 set -a
 . ./.env
 set +a
 echo "DANGER: This replaces all data in database '$POSTGRES_DB'."
 read -r -p "Type RESTORE-$POSTGRES_DB to continue: " confirm
 [[ "$confirm" == "RESTORE-$POSTGRES_DB" ]] || fail "Confirmation did not match; nothing changed."
+echo "Creating a safety backup of the current installation before restore..."
+"$SCRIPT_DIR/backup.sh"
 echo "Stopping application services..."
 docker compose -f docker-compose.production.yml stop api notification-worker web
 docker compose -f docker-compose.production.yml up -d postgres
