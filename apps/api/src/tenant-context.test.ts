@@ -60,7 +60,7 @@ test("explicit tenant header is checked against membership",async()=>{
 test("unmapped platform host may resolve the user's own default tenant",async()=>{
  const stub=queryStub(sql=>{
   if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
-  if(sql.includes("from user_tenants"))return {rowCount:1,rows:[tenantB]};
+  if(sql.includes("user_tenants"))return {rowCount:1,rows:[tenantB]};
   throw new Error("Unexpected tenant query: "+sql);
  });
  const resolved=await resolveTenantWithQuery(
