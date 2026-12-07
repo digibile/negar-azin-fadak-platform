@@ -401,6 +401,7 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
         if(item.status!=="installing")continue;
         if(deployed&&String(item.source_commit).trim()===deployed){
           await query("update platform_update_packages set status='applied',completed_at=coalesce(completed_at,now()),failure_reason=null where id=$1",[item.id]);
+          await fs.unlink(updatePackagePath(item.id)).catch(()=>{});
           continue;
         }
         const runs=await github("/repos/"+ownerRepo+"/actions/runs?head_sha="+encodeURIComponent(String(item.source_commit).trim())+"&per_page=10",{},githubToken);
