@@ -2,6 +2,10 @@
 
 Status: accepted as the implementation target; packages are not yet releasable.
 
+## Release generation 2 (2.0.0)
+
+Both distributions are a clean, independent generation-two product release. Version 1.2 is not an installation prerequisite, runtime dependency, database prerequisite, or required upgrade source. A fresh installation must work on an empty target. Importing data from an older installation is an optional, separately guarded migration path only. The canonical release version is stored in `deployments/standalone/VERSION`; see `docs/standalone/RELEASE_VERSIONING.md`.
+
 ## User-facing deliverables
 
 The product will have two independently installable distributions. They share product behavior and release identity, but not a runtime or database driver.
