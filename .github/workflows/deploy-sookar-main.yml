@@ -93,6 +93,27 @@ jobs:
       - name: Database migrations
         working-directory: apps/api
         run: pnpm migrate
+      - name: Verify upgrade from the original standalone ZIP database schema
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          create schema captcha_legacy_check;
+          create table captcha_legacy_check.human_check_challenges (
+            nonce_hash char(64) primary key,
+            expires_at timestamptz not null,
+            attempts integer not null default 0 check (attempts >= 0 and attempts <= 5),
+            consumed_at timestamptz,
+            created_at timestamptz not null default now()
+          );
+          insert into captcha_legacy_check.human_check_challenges(nonce_hash,expires_at)
+          values(repeat('a',64),now()+interval '5 minutes');
+          SQL
+          PGOPTIONS='-c search_path=captcha_legacy_check' psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/169_human_check_answer_hash.sql
+          LEGACY_RESULT="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "select answer_hash=repeat('0',64) and consumed_at is not null from captcha_legacy_check.human_check_challenges")"
+          test "$LEGACY_RESULT" = t
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'drop schema captcha_legacy_check cascade'
+          echo "LEGACY_CAPTCHA_SCHEMA_UPGRADE_OK"
       - name: API tests
         working-directory: apps/api
         run: pnpm test
