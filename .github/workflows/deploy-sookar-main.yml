@@ -9,13 +9,20 @@ on:
     branches:
       - main
     paths:
-      - "apps/web/**"
-      - "apps/api/**"
+      - "apps/**"
+      - "packages/**"
       - "database/**"
+      - "scripts/**"
+      - "docs/architecture/**"
+      - ".github/CODEOWNERS"
+      - ".github/workflows/deploy-sookar-main.yml"
+      - ".devcontainer/**"
+      - "docker-compose.codespaces.yml"
+      - "docker-compose.production.yml"
+      - "README.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - ".github/workflows/deploy-sookar-main.yml"
   workflow_dispatch:
     inputs:
       target_sha:
@@ -70,6 +77,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_sha || github.sha }}
+      - name: Validate Codespaces configuration
+        shell: bash
+        env:
+          POSTGRES_PASSWORD: codespaces-ci-password
+          JWT_SECRET: codespaces-ci-jwt-secret
+          ADMIN_EMAIL: admin@example.invalid
+          ADMIN_PASSWORD: codespaces-ci-admin-password
+          PUBLIC_ORIGIN: http://localhost:3000
+          DATABASE_URL: postgresql://platform:codespaces-ci-password@postgres:5432/negara_fadak
+          CODESPACE_NAME: validation
+        run: |
+          set -euo pipefail
+          node -e "JSON.parse(require('node:fs').readFileSync('.devcontainer/devcontainer.json', 'utf8'))"
+          bash -n .devcontainer/start-preview.sh
+          docker compose --env-file /dev/null -f docker-compose.production.yml -f docker-compose.codespaces.yml config --quiet
       - uses: actions/setup-node@v4
         with:
           node-version: 22
