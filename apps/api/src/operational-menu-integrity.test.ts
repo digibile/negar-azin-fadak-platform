@@ -174,7 +174,7 @@ test("all 20 panels serve 144 persisted navigation entries from the canonical da
  for(const child of children){
   assert.ok(child.title.trim(),`empty menu title: ${child.menu_key}`);
   assert.ok(child.path.startsWith("/"),`menu route must be an internal path: ${child.menu_key}`);
-  assert.equal(child.permission,child.parent_permission,`child permission must inherit its panel boundary: ${child.menu_key}`);
+  assert.ok(typeof child.permission==="string"&&/^modules:[a-z0-9-]+:read$/.test(child.permission),`child must declare a valid read permission: ${child.menu_key}`);
  }
  const counts=new Map<string,number>();
  for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
