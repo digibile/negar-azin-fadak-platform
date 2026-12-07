@@ -44,7 +44,7 @@ test("issues a persisted challenge and accepts its correct answer once",async()=
 test("normalizes Persian and Arabic-Indic answer digits",async()=>{
  const {service}=createFixture();
  const challenge=await service.issueHumanCheck();
- const persian=answerFor(challenge.challenge).replace(/\\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
+ const persian=answerFor(challenge.challenge).replace(/\d/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)]);
  assert.equal(await service.verifyHumanCheck(challenge.challenge,persian),true);
 });
 
@@ -85,8 +85,10 @@ test("allows only one successful verification under concurrent requests",async()
 });
 
 test("fails closed when the database is unavailable",async()=>{
+ const fixture=createFixture();
+ const challenge=await fixture.service.issueHumanCheck();
  const failing:HumanCheckQuery=async()=>{throw new Error("database unavailable");};
  const service=createHumanCheckService(failing);
  await assert.rejects(()=>service.issueHumanCheck(),/database unavailable/);
- await assert.rejects(()=>service.verifyHumanCheck("malformed-but-well-formed.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","2"),/database unavailable/);
+ await assert.rejects(()=>service.verifyHumanCheck(challenge.challenge,answerFor(challenge.challenge)),/database unavailable/);
 });

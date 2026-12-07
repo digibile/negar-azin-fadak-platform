@@ -42,7 +42,7 @@ export function createHumanCheckService(execute:HumanCheckQuery=query){
      !/^[a-f0-9]{48}$/i.test(data.nonce)||!Number.isFinite(data.expires)||Date.now()>=data.expires)return false;
 
   const normalized=normalizeDigits(answer.trim());
-  if(!/^\\d{1,2}$/.test(normalized))return false;
+  if(!/^\d{1,2}$/.test(normalized))return false;
   const correct=Number(normalized)===data.a+data.b;
   const result=await execute(
    "update human_check_challenges set attempts=attempts+1,consumed_at=case when $2::boolean or attempts+1>=5 then now() else consumed_at end where nonce_hash=$1 and consumed_at is null and expires_at>now() and attempts<5 returning nonce_hash",
