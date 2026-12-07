@@ -10,10 +10,21 @@ final class Auth
     public static function login(string $email, string $password): ?array {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') return null;
-        $stmt = Database::connection()->prepare("SELECT id,email,full_name,role,password_hash,status FROM users WHERE email=? LIMIT 1");
+        $db = Database::connection();
+        $stmt = $db->prepare("SELECT id,email,full_name,role,password_hash,status FROM users WHERE email=? LIMIT 1");
         $stmt->execute([$email]); $user=$stmt->fetch();
-        if (!$user || $user['status'] !== 'active' || !password_verify($password, $user['password_hash'])) return null;
-        return self::loginUser($user);
+        $ip=(string)($_SERVER['REMOTE_ADDR']??'127.0.0.1');
+        if(!filter_var($ip,FILTER_VALIDATE_IP))$ip='127.0.0.1';
+        $agent=substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,1000);
+        if (!$user || $user['status'] !== 'active' || !password_verify($password, $user['password_hash'])) {
+            $db->prepare("INSERT INTO security_login_events(user_id,email,ip_address,user_agent,success,failure_reason,occurred_at) VALUES(?,?,?,?,0,'invalid_credentials_or_inactive_account',UTC_TIMESTAMP())")
+               ->execute([$user['id']??null,$email,$ip,$agent]);
+            return null;
+        }
+        $sessionUser=self::loginUser($user);
+        $db->prepare("INSERT INTO security_login_events(user_id,email,ip_address,user_agent,success,occurred_at) VALUES(?,?,?,?,1,UTC_TIMESTAMP())")
+           ->execute([(string)$user['id'],$email,$ip,$agent]);
+        return $sessionUser;
     }
     public static function loginUser(array $user): array {
         $db=Database::connection(); session_regenerate_id(true);
