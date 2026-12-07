@@ -25,5 +25,5 @@ testCase("order items are constrained to the same tenant as their parent order",
 
 testCase("checkout and return flows use the protected order-item relation",()=>{
  assert.match(checkout,/insert into marketplace_order_items\(order_id,product_id,quantity,unit_price,line_total\)/);
- assert.match(marketplace,/select \* from marketplace_order_items where tenant_id=\\$1 and order_id=\$1/);
+ assert.match(marketplace,/select \* from marketplace_order_items where tenant_id=\$1 and order_id=\$2/);
 });
