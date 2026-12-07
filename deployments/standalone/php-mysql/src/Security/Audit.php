@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
-namespace Sookar\\Security;
+namespace Sookar\Security;
 
-use Sookar\\Database\\Database;
+use Sookar\Database\\Database;
 
 final class Audit
 {
