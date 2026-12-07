@@ -15,7 +15,6 @@ function fail(message){console.error("UPDATE_PACKAGE_REJECTED: "+message);proces
 const [zip,targetSha]=process.argv.slice(2);
 if(!zip||!/^([a-f0-9]{40})$/i.test(targetSha||"")) fail("ZIP path and exact 40-character target SHA are required.");
 if(!fs.existsSync(zip)) fail("Uploaded ZIP is missing.");
-try { unzip(["-t",zip],8*1024*1024); } catch { fail("ZIP CRC or archive structure check failed."); }
 let entries;
 try { entries=unzip(["-Z1",zip],8*1024*1024).toString("utf8").split(/\r?\n/).filter(Boolean); } catch { fail("Cannot list ZIP entries."); }
 if(new Set(entries).size!==entries.length) fail("Duplicate ZIP entries are forbidden.");
@@ -37,10 +36,25 @@ for(const p of names) if(!allowed(p)||! /^[a-f0-9]{64}$/i.test(String(files[p]))
 if(Object.keys(fileSizes).sort().join("\n")!==names.join("\n")||names.reduce((sum,p)=>sum+fileSizes[p],0)>1024*1024*1024) fail("Manifest payload size limits exceeded.");
 const expected=["manifest.json",...names.map(p=>"payload/"+p)].sort();
 if(entries.slice().sort().join("\n")!==expected.join("\n")) fail("ZIP entries do not exactly match manifest files.");
+const archiveListing=unzip(["-l",zip],8*1024*1024).toString("utf8");
+const archiveSizes=new Map();
+for(const line of archiveListing.split(/\r?\n/)){
+  const match=line.match(/^\\s*(\\d+)\\s+\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s+(.+)$/);
+  if(match) archiveSizes.set(match[2],Number(match[1]));
+}
+if(archiveSizes.size!==expected.length||!Number.isSafeInteger(archiveSizes.get("manifest.json"))||archiveSizes.get("manifest.json")>2*1024*1024) fail("Archive directory sizes do not match the manifest envelope.");
+let totalUnpacked=archiveSizes.get("manifest.json");
+for(const p of names){
+  if(archiveSizes.get("payload/"+p)!==fileSizes[p]) fail("ZIP central-directory size mismatch: "+p);
+  totalUnpacked+=fileSizes[p];
+}
+if(totalUnpacked>1024*1024*1024) fail("ZIP expands beyond the 1 GiB safety limit.");
+try { unzip(["-t",zip],8*1024*1024); } catch { fail("ZIP CRC or archive structure check failed."); }
 try { execFileSync("git",["merge-base","--is-ancestor",manifest.base_commit,targetSha],{stdio:"ignore"}); } catch { fail("Package base commit is not an ancestor of target commit."); }
-const changed=execFileSync("git",["diff","--name-only","--diff-filter=ACMRT",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean).sort();
-const deleted=execFileSync("git",["diff","--name-only","--diff-filter=D",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean);
-if(deleted.length) fail("Target commit deletes files; ZIP updater does not perform implicit deletions.");
+const changes=execFileSync("git",["diff","--name-status",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean);
+const unsupported=changes.filter(line=>/^(?:D|R\\d*|C\\d*)\\t/.test(line));
+if(unsupported.length) fail("Target commit deletes or renames files; ZIP updater does not perform implicit deletions.");
+const changed=execFileSync("git",["diff","--name-only","--diff-filter=AMT",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean).sort();
 if(changed.join("\n")!==names.join("\n")) fail("Manifest does not cover the exact changed-file set between base_commit and source_commit.");
 for(const p of names) {
   const payload=unzip(["-p",zip,"payload/"+p],128*1024*1024);
