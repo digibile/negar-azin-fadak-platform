@@ -394,6 +394,22 @@ jobs:
             exit "$status"
           }
           trap rollback ERR
+          # Create and verify a PostgreSQL backup before unpacking or building the new release.
+          test -n "$PREVIOUS" && test -d "$PREVIOUS" || { echo "A current release is required before a ZIP update can be installed."; exit 35; }
+          cd "$PREVIOUS"
+          test "$(docker compose -p naf-sookar -f docker-compose.production.yml ps --status running --services | grep -Fx postgres)" = "postgres"
+          DB_BYTES="$(docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select pg_database_size(current_database())"')"
+          FREE_BYTES="$(df -PB1 "$BASE" | awk 'NR==2{print $4}')"
+          [[ "$DB_BYTES" =~ ^[0-9]+$ && "$FREE_BYTES" =~ ^[0-9]+$ ]] || { echo "Could not measure database size or free disk space."; exit 36; }
+          test "$FREE_BYTES" -gt "$DB_BYTES" || { echo "Insufficient free disk space for a verified database backup."; exit 37; }
+          mkdir -p "$BASE/backups"
+          DATABASE_BACKUP="$BASE/backups/naf-db-pre-$SHA-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres sh -lc 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$DATABASE_BACKUP"
+          test -s "$DATABASE_BACKUP"
+          chmod 600 "$DATABASE_BACKUP"
+          docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres pg_restore -l < "$DATABASE_BACKUP" >/dev/null
+          echo "DATABASE_BACKUP_VERIFIED=$DATABASE_BACKUP"
+          cd "$BASE"
           tar -xzf "$BASE/negar-platform.tar.gz" -C "$RELEASE"
           cp "$BASE/.env" "$RELEASE/.env"
           chmod 600 "$RELEASE/.env"
