@@ -68,7 +68,7 @@ final class Identity {
    self::guard($r,'identity.users.write');$b=$r->json();$key=(string)($b['groupKey']??'');$title=trim((string)($b['title']??''));
    if(!preg_match('/^[a-z][a-z0-9_-]{1,40}$/D',$key)||$title==='')Response::json(['error'=>'شناسه گروه یا عنوان نامعتبر است'],400);
    try{$q=$db->prepare('INSERT INTO identity_groups(group_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);Response::json(['id'=>(int)$db->lastInsertId(),'group_key'=>$key,'title'=>$title],201);}
-   catch(\\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه گروه قبلاً ثبت شده است'],409);throw $e;}
+   catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه گروه قبلاً ثبت شده است'],409);throw $e;}
   }
   if(preg_match('#^/api/identity/groups/([0-9]+)/members$#D',$path,$m)&&$method==='POST'){
    self::guard($r,'identity.users.write');$userId=(string)($r->json()['userId']??'');
