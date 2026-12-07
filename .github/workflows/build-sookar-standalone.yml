@@ -243,6 +243,10 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"groupKey":"ops-team","title":"گروه عملیات"}' http://127.0.0.1:8088/api/identity/groups | grep -q '"group_key":"ops-team"'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity-audit.json
+          grep -q 'identity.role.created' /tmp/identity-audit.json
+          grep -q 'identity.role.permissions_replaced' /tmp/identity-audit.json
+          grep -q 'identity.group.created' /tmp/identity-audit.json
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
       - name: Validate installer and SQL package files
         run: |
