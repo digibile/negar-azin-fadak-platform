@@ -1,11 +1,11 @@
 <?php
 declare(strict_types=1);
 
-require __DIR__ . '/../src/bootstrap.php';
-
 use Sookar\Database\Database;
 use Sookar\Http\Request;
 use Sookar\Security\TenantContext;
+
+require __DIR__ . '/../src/bootstrap.php';
 
 $db = Database::connection();
 $uuid = static function (): string {
