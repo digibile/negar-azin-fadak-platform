@@ -380,6 +380,10 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
   }
   const payment=await client.query("select * from marketplace_payments where tenant_id=$1 and order_id=$2 and status='paid' order by paid_at desc nulls last,created_at desc limit 1 for update",[t.id,order.id]);
   if(!payment.rowCount){await client.query("rollback");return res.status(409).json({error:"پرداخت موفق سفارش پیدا نشد"});}
+  if(!Number.isFinite(Number(payment.rows[0].amount))||Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005){
+   await client.query("rollback");
+   return res.status(409).json({error:"مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست؛ بازگشت وجه خودکار متوقف شد"});
+  }
   const existing=await client.query("select * from marketplace_refunds where tenant_id=$1 and payment_id=$2 and status='refunded'",[t.id,payment.rows[0].id]);
   if(existing.rowCount){await client.query("commit");return res.status(200).json({refund:existing.rows[0],order:{id:order.id,status:"refunded"},idempotent:true});}
   let refundProviderCode=payment.rows[0].provider_code,refundProviderTransactionId=payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref||"",refundProviderPayload:any={};
@@ -403,10 +407,6 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
   await client.query("update marketplace_orders set status='refunded',updated_at=now() where id=$1 and tenant_id=$2",[order.id,t.id]);
   const refundCarrierCost=Math.max(0,Number(order.delivery_quote_snapshot?.carrierCost||0));
   const refundCustomerShipping=Math.max(0,Number(order.shipping_amount||0));
-  if(!Number.isFinite(Number(payment.rows[0].amount))||Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005){
-   await client.query("rollback");
-   return res.status(409).json({error:"مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست؛ بازگشت وجه خودکار متوقف شد"});
-  }
   const refundLedgerLines:any[]=[
    {accountCode:"2101",accountName:"بستانکاران فروشندگان",accountType:"liability",debit:Number(order.seller_payable)},
    {accountCode:"4101",accountName:"درآمد کمیسیون",accountType:"revenue",debit:Number(order.commission_amount)}
