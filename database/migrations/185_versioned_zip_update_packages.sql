@@ -37,6 +37,3 @@ create table if not exists platform_update_package_tokens (
 create index if not exists idx_platform_update_package_tokens_expiry
   on platform_update_package_tokens(expires_at)
   where consumed_at is null;
-
-alter table platform_update_packages
-  add column if not exists deploy_to_digibile boolean not null default false;
