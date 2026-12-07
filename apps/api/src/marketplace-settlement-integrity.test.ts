@@ -83,3 +83,10 @@ test("refund refuses partially paid aggregate settlements until order allocation
  assert.ok(provider>guard);
  assert.ok(checkoutSource.includes("ابتدا تخصیص پرداخت‌های آن تسویه را تعیین تکلیف کنید"));
 });
+
+
+test("seller settlement merchandise gross excludes separately tracked customer shipping",()=>{
+ assert.ok(settlementSource.includes("const gross=rows.reduce((a,o)=>a+Number(o.subtotal),0)"));
+ assert.ok(settlementSource.includes("o.subtotal,o.commission_amount,o.seller_payable,Math.max(0,Number(o.shipping_amount||0))"));
+ assert.ok(!settlementSource.includes("const gross=rows.reduce((a,o)=>a+Number(o.total_amount),0)"));
+});
