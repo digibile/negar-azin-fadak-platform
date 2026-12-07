@@ -45,7 +45,7 @@ function TreeNode({node,pathname,closeMobile,depth}:{node:MenuNode;pathname:stri
  useEffect(()=>{if(active)setExpanded(true)},[active]);
  return <div className={styles["tree-child-node"]+" "+(active?styles["child-active"]:"")}>
   <div className={styles["tree-child-head"]}>
-   <span className={styles["master-child-index"]}>{String(depth+1).padStart(2,"0")}</span>
+   <span className={styles["master-child-index"]}>{String(Math.floor(node.sort_order/10)||node.sort_order).padStart(2,"0")}</span>
    {href?<Link href={href} onClick={closeMobile}>{node.title}</Link>:<span aria-disabled="true">{node.title}</span>}
    {children.length>0&&<button type="button" className={styles["master-chevron-button"]} onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} aria-label={(expanded?"بستن ":"باز کردن ")+node.title}><span className={styles["master-chevron"]}><ChevronIcon/></span></button>}
   </div>
