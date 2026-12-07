@@ -43,5 +43,6 @@ jobs:
           ADMIN_EMAIL: admin@example.invalid
           ADMIN_PASSWORD: codespaces-ci-admin-password
           PUBLIC_ORIGIN: http://localhost:3000
+          DATABASE_URL: postgresql://platform:codespaces-ci-password@postgres:5432/negara_fadak
           CODESPACE_NAME: validation
         run: docker compose --env-file /dev/null -f docker-compose.production.yml -f docker-compose.codespaces.yml config --quiet
