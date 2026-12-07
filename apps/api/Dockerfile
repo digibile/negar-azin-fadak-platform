@@ -17,8 +17,7 @@ RUN pnpm --filter @naf/api build
 FROM node:22-alpine
 WORKDIR /app
 
-RUN apk add --no-cache unzip \
- && corepack enable && corepack prepare pnpm@12.3.4 --activate
+RUN corepack enable && corepack prepare pnpm@12.3.4 --activate
 
 COPY --from=build /workspace /app
 
