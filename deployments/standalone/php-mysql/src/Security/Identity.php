@@ -46,18 +46,18 @@ final class Identity {
     $db->commit();Response::json(['roleKey'=>$m[1],'permissionKeys'=>$keys]);
    }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
   }
-  if(preg_match('#^/api/identity/users/([0-9]+)$#D',$path,$m)&&$method==='PATCH'){
+  if(preg_match('#^/api/identity/users/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$#iD',$path,$m)&&$method==='PATCH'){
    $actor=self::guard($r,'identity.users.write');$b=$r->json();$sets=[];$args=[];
    if(isset($b['fullName'])){$name=trim((string)$b['fullName']);if($name==='')Response::json(['error'=>'نام کاربر معتبر نیست'],400);$sets[]='full_name=?';$args[]=$name;}
    if(!self::admin($actor)&&(isset($b['role'])||isset($b['status'])))Response::json(['error'=>'تغییر نقش یا وضعیت فقط برای مدیر سامانه مجاز است'],403);
    if(isset($b['role'])){$q=$db->prepare('SELECT 1 FROM identity_roles WHERE role_key=? AND is_active=1');$q->execute([(string)$b['role']]);if(!$q->fetchColumn())Response::json(['error'=>'نقش معتبر نیست'],400);$sets[]='role=?';$args[]=$b['role'];}
    if(isset($b['status'])){if(!in_array($b['status'],['active','pending','suspended'],true))Response::json(['error'=>'وضعیت حساب معتبر نیست'],400);$sets[]='status=?';$args[]=$b['status'];}
-   if(!$sets)Response::json(['error'=>'هیچ تغییری ارسال نشده است'],400);$args[]=(int)$m[1];$q=$db->prepare('UPDATE users SET '.implode(',',$sets).' WHERE id=?');$q->execute($args);
-   $q=$db->prepare('SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');$q->execute([(int)$m[1]]);$out=$q->fetch();if(!$out)Response::json(['error'=>'کاربر پیدا نشد'],404);Response::json($out);
+   if(!$sets)Response::json(['error'=>'هیچ تغییری ارسال نشده است'],400);$args[]=$m[1];$q=$db->prepare('UPDATE users SET '.implode(',',$sets).' WHERE id=?');$q->execute($args);
+   $q=$db->prepare('SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');$q->execute([$m[1]]);$out=$q->fetch();if(!$out)Response::json(['error'=>'کاربر پیدا نشد'],404);Response::json($out);
   }
   if(preg_match('#^/api/identity/sessions/([0-9]+)/revoke$#D',$path,$m)&&$method==='POST'){
    $u=self::guard($r,'identity.users.write');$sql=self::admin($u)?'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND revoked_at IS NULL':'UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=? AND user_id=? AND revoked_at IS NULL';
-   $q=$db->prepare($sql);$q->execute(self::admin($u)?[(int)$m[1]]:[(int)$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Response::json(['ok'=>true]);
+   $q=$db->prepare($sql);$q->execute(self::admin($u)?[(int)$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Response::json(['ok'=>true]);
   }
   return false;
  }
