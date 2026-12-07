@@ -17,17 +17,17 @@ final class Auth
         if (!$user || $user['status'] !== 'active' || !password_verify($password, $user['password_hash'])) return null;
         session_regenerate_id(true);
         $csrf = bin2hex(random_bytes(32));
-        $_SESSION['user'] = ['id'=>(int)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']];
+        $_SESSION['user'] = ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']];
         $_SESSION['csrf'] = $csrf;
         $db->prepare('INSERT INTO security_sessions (session_hash,user_id,expires_at,created_at) VALUES (?,?,UTC_TIMESTAMP()+INTERVAL 8 HOUR,UTC_TIMESTAMP())')
-           ->execute([hash('sha256', session_id()), (int)$user['id']]);
+           ->execute([hash('sha256', session_id()), (string)$user['id']]);
         return $_SESSION['user'];
     }
     public static function user(): ?array {
         if (!isset($_SESSION['user']['id'])) return null;
         $db = Database::connection();
         $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
-        $stmt->execute([(int)$_SESSION['user']['id'], hash('sha256', session_id())]);
+        $stmt->execute([(string)$_SESSION['user']['id'], hash('sha256', session_id())]);
         $user = $stmt->fetch();
         return $user ? ['id'=>(int)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']] : null;
     }
