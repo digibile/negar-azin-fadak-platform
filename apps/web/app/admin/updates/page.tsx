@@ -7,7 +7,7 @@ import {api} from "../../../lib/api";
 type Step={name:string;status:string;conclusion:string|null;number:number;startedAt:string|null;completedAt:string|null};
 type Stage={id:number;name:string;status:string;conclusion:string|null;startedAt:string|null;completedAt:string|null;url:string;steps:Step[]};
 type Status={configured:boolean;repository:string;workflow:string;workflowState?:string;mainSha?:string|null;deployedSha?:string|null;updateAvailable?:boolean;targetSha?:string|null;pendingUpdates?:{order:number;sha:string;message:string;author:string;date:string|null;ready:boolean}[];nextUpdate?:{sha:string;message:string;author:string;date:string|null}|null;progress:number;failed:boolean;running:boolean;run?:{id:number;status:string;conclusion:string|null;sha:string;createdAt:string;updatedAt:string;url:string}|null;stages:Stage[]};
-type UpdatePackage={id:string;version:string;source_commit:string;base_commit:string;description:string;release_notes:string[];file_manifest:Record<string,string>;migration_files:string[];deploy_to_digibile:boolean;sha256:string;size_bytes:number|string;file_count:number;status:string;uploaded_at:string;install_requested_at:string|null;completed_at:string|null;failure_reason:string|null};
+type UpdatePackage={id:string;version:string;source_commit:string;base_commit:string;description:string;release_notes:string[];file_manifest:Record<string,string>;migration_files:string[];sha256:string;size_bytes:number|string;file_count:number;status:string;uploaded_at:string;install_requested_at:string|null;completed_at:string|null;failure_reason:string|null};
 type DatabaseStatus={engine:string;totalMigrations:number;appliedCount:number;pendingCount:number;latestApplied:{version:string;applied_at:string}|null;recentApplied:{version:string;applied_at:string}[];pendingMigrations:string[]};
 
 const active=["queued","in_progress","waiting","requested","pending"];
@@ -35,7 +35,6 @@ export default function UpdatesPage(){
  const [packages,setPackages]=useState<UpdatePackage[]>([]);
  const [zipFile,setZipFile]=useState<File|null>(null);
  const [installPassword,setInstallPassword]=useState("");
- const [publishDigibile,setPublishDigibile]=useState(false);
  const [uploadingZip,setUploadingZip]=useState(false);
  const [installingZip,setInstallingZip]=useState<string|null>(null);
  const [packageMessage,setPackageMessage]=useState("");
@@ -78,10 +77,9 @@ export default function UpdatesPage(){
   if(!window.confirm("نسخه "+version+" پس از تطبیق SHA-256، commit منبع، فایل‌ها و Migrationها ساخته می‌شود. در صورت شکست بررسی سلامت، نسخه قبلی بازمی‌گردد. نصب آغاز شود؟"))return;
   setInstallingZip(id);setPackageError("");setPackageMessage("");
   try{
-   const result=await api<{message?:string}>("/api/platform/packages/"+id+"/install",{method:"POST",body:JSON.stringify({currentPassword:installPassword,deployToDigibile:publishDigibile})});
+   const result=await api<{message?:string}>("/api/platform/packages/"+id+"/install",{method:"POST",body:JSON.stringify({currentPassword:installPassword})});
    setPackageMessage(result.message||"ساخت و استقرار نسخه آغاز شد.");
    setInstallPassword("");
-   setPublishDigibile(false);
    await loadPackages();await load();
   }catch(e){setPackageError(e instanceof Error?e.message:"شروع استقرار بسته ناموفق بود")}finally{setInstallingZip(null)}
  }
@@ -146,7 +144,6 @@ export default function UpdatesPage(){
     <button className="admin-link release-trigger-button" onClick={uploadZip} disabled={!zipFile||uploadingZip}>{uploadingZip?"در حال دریافت و بررسی...":"بروزرسانی نسخه‌بندی‌شده"}</button>
    </div>
    {zipFile&&<small>فایل انتخاب‌شده: <code>{zipFile.name}</code> · {formatBytes(zipFile.size)}</small>}
-   <label className="update-label" htmlFor="publish-digibile-template"><input id="publish-digibile-template" type="checkbox" checked={publishDigibile} onChange={e=>setPublishDigibile(e.target.checked)}/> همراه این نسخه، قالب مستقل Digibile نیز منتشر شود</label>
    <label className="update-label" htmlFor="update-install-password">رمز عبور مدیر برای تأیید نصب نسخه</label>
    <input id="update-install-password" type="password" autoComplete="current-password" value={installPassword} onChange={e=>setInstallPassword(e.target.value)} placeholder="رمز فعلی مدیر را فقط هنگام نصب وارد کنید"/>
 
@@ -163,7 +160,6 @@ export default function UpdatesPage(){
       <div><span>Commit منبع</span><code>{item.source_commit.slice(0,12)}</code></div>
       <div><span>Commit پایه</span><code>{item.base_commit.slice(0,12)}</code></div>
       <div><span>فایل‌ها / حجم</span><strong>{item.file_count} · {formatBytes(item.size_bytes)}</strong></div>
-      <div><span>مقصد انتشار</span><strong>{item.deploy_to_digibile?"Sookar + Digibile":"Sookar"}</strong></div>
       <div><span>SHA-256 بسته</span><code>{item.sha256.slice(0,16)}…</code></div>
      </div>
      {item.release_notes?.length>0&&<div><strong>تغییرات نسخه</strong><ul>{item.release_notes.map((note,index)=><li key={index}>{note}</li>)}</ul></div>}
