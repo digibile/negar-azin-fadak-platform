@@ -1,11 +1,12 @@
 name: Deploy Sookar Main Safely
-run-name: Build and review exact release ${{ inputs.target_sha || github.sha }}
+run-name: Build and review exact release ${{ inputs.target_sha || github.sha }} ${{ inputs.update_package_id && format('· ZIP {0}', inputs.update_package_id) || '' }}
 
 on:
   push:
     branches:
       - main
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
     paths:
@@ -36,10 +37,18 @@ on:
         description: "Management panel requester"
         required: false
         type: string
+      update_package_id:
+        description: "Reviewed ZIP package uploaded from the management panel"
+        required: false
+        type: string
+      update_package_token:
+        description: "Short-lived one-time download token for the uploaded ZIP package"
+        required: false
+        type: string
 
 concurrency:
-  group: sookar-production-direct
-  cancel-in-progress: false
+  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) && 'sookar-production-direct' || format('sookar-ci-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -70,11 +79,49 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.target_sha || github.sha }}
+      - name: Verify uploaded update commit belongs to main
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_package_id != '' }}
+        shell: bash
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "A full 40-character commit SHA is required."; exit 2; }
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA" || { echo "Checked-out source does not match the requested release SHA."; exit 3; }
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --no-tags --unshallow origin main
+          else
+            git fetch --no-tags origin main
+          fi
+          git merge-base --is-ancestor "$TARGET_SHA" FETCH_HEAD || { echo "Only commits already reachable from main may be deployed."; exit 4; }
+          echo "RELEASE_SHA_VERIFIED_ON_MAIN=$TARGET_SHA"
+      - name: Download and verify manager-uploaded ZIP update
+        id: verify_zip_package
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_package_id != '' }}
+        shell: bash
+        env:
+          PACKAGE_ID: ${{ inputs.update_package_id }}
+          PACKAGE_TOKEN: ${{ inputs.update_package_token }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PACKAGE_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid update package ID."; exit 5; }
+          [[ "$PACKAGE_TOKEN" =~ ^[A-Za-z0-9_-]{40,80}$ ]] || { echo "Missing or invalid one-time package token."; exit 6; }
+          echo "::add-mask::$PACKAGE_TOKEN"
+          curl --fail --silent --show-error --connect-timeout 20 --max-time 300 \
+            -H "Authorization: Bearer $PACKAGE_TOKEN" \
+            "https://sookar.ir/api/platform/packages/$PACKAGE_ID/download" \
+            -o /tmp/naf-platform-update.zip
+          node scripts/verify-update-package.mjs /tmp/naf-platform-update.zip "$TARGET_SHA" | tee /tmp/naf-update-verification.txt
+          grep '^UPDATE_PACKAGE_BASE_SHA=' /tmp/naf-update-verification.txt >> "$GITHUB_OUTPUT"
+          rm -f /tmp/naf-platform-update.zip /tmp/naf-update-verification.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Enable pnpm
         run: corepack enable && corepack prepare pnpm@12.3.4 --activate
+      - name: Test versioned ZIP package builder and verifier
+        run: node scripts/test-update-package.mjs
       - name: Install API dependencies
         working-directory: .
         run: pnpm install --frozen-lockfile
@@ -254,6 +301,7 @@ jobs:
           retention-days: 7
 
       - name: Prepare SSH
+        id: prepare_ssh
         if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[deploy-sookar]') || contains(github.event.head_commit.message, '[inspect-vamcity]'))) }}
         shell: bash
         run: |
@@ -328,17 +376,22 @@ jobs:
         shell: bash
         env:
           RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
+          EXPECTED_BASE_SHA: ${{ steps.verify_zip_package.outputs.base_sha }}
         run: |
           set -euo pipefail
           HOST='${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}'
           PORT='${{ secrets.DEPLOY_PORT }}'
-          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
+          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' EXPECTED_BASE_SHA='$EXPECTED_BASE_SHA' bash -s" <<'REMOTE'
           set -euo pipefail
           BASE=/home/sookar/domains/sookar.ir/negar-platform
           SHA="$RELEASE_SHA"
           RELEASE="$BASE/releases/$SHA"
           CURRENT="$BASE/current"
           PREVIOUS="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+          if [ -n "$EXPECTED_BASE_SHA" ]; then
+            [[ "$EXPECTED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid expected base SHA."; exit 33; }
+            test "$(basename "$PREVIOUS")" = "$EXPECTED_BASE_SHA" || { echo "The active release changed after package review; refusing stale ZIP deployment."; exit 34; }
+          fi
           test -f "$BASE/.env"
           test "$(stat -c %a "$BASE/.env")" = "600"
           mkdir -p "$BASE/releases" "$RELEASE"
@@ -353,6 +406,22 @@ jobs:
             exit "$status"
           }
           trap rollback ERR
+          # Create and verify a PostgreSQL backup before unpacking or building the new release.
+          test -n "$PREVIOUS" && test -d "$PREVIOUS" || { echo "A current release is required before a ZIP update can be installed."; exit 35; }
+          cd "$PREVIOUS"
+          test "$(docker compose -p naf-sookar -f docker-compose.production.yml ps --status running --services | grep -Fx postgres)" = "postgres"
+          DB_BYTES="$(docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres sh -lc 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "select pg_database_size(current_database())"')"
+          FREE_BYTES="$(df -PB1 "$BASE" | awk 'NR==2{print $4}')"
+          [[ "$DB_BYTES" =~ ^[0-9]+$ && "$FREE_BYTES" =~ ^[0-9]+$ ]] || { echo "Could not measure database size or free disk space."; exit 36; }
+          test "$FREE_BYTES" -gt "$DB_BYTES" || { echo "Insufficient free disk space for a verified database backup."; exit 37; }
+          mkdir -p "$BASE/backups"
+          DATABASE_BACKUP="$BASE/backups/naf-db-pre-$SHA-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres sh -lc 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$DATABASE_BACKUP"
+          test -s "$DATABASE_BACKUP"
+          chmod 600 "$DATABASE_BACKUP"
+          docker compose -p naf-sookar -f docker-compose.production.yml exec -T postgres pg_restore -l < "$DATABASE_BACKUP" >/dev/null
+          echo "DATABASE_BACKUP_VERIFIED=$DATABASE_BACKUP"
+          cd "$BASE"
           tar -xzf "$BASE/negar-platform.tar.gz" -C "$RELEASE"
           cp "$BASE/.env" "$RELEASE/.env"
           chmod 600 "$RELEASE/.env"
@@ -374,6 +443,9 @@ jobs:
             [ "$i" = "45" ] && exit 1
             sleep 4
           done
+          printf '%s\n' "$PREVIOUS" > "$BASE/.last-good-release.tmp"
+          chmod 600 "$BASE/.last-good-release.tmp"
+          mv -f "$BASE/.last-good-release.tmp" "$BASE/.last-good-release"
           ln -sfn "$RELEASE" "$CURRENT"
           rm -f "$BASE/negar-platform.tar.gz"
           trap - ERR
@@ -745,6 +817,44 @@ jobs:
             if(p.length===0||copied.length===0||local.length===0||categories.length===0||linked.length>0)process.exit(1);
           '
           echo "SOOKAR_LOCAL_CATALOG_MATERIALIZED_AND_VERIFIED"
+
+      - name: Roll back release after failed post-deploy verification
+        if: ${{ failure() && steps.prepare_ssh.outcome == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
+        shell: bash
+        env:
+          RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          HOST='${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}'
+          PORT='${{ secrets.DEPLOY_PORT }}'
+          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
+          set -euo pipefail
+          BASE=/home/sookar/domains/sookar.ir/negar-platform
+          CURRENT="$BASE/current"
+          TARGET="$BASE/releases/$RELEASE_SHA"
+          ACTIVE="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+          if [ "$ACTIVE" != "$TARGET" ]; then
+            echo "POST_DEPLOY_ROLLBACK_NOT_REQUIRED"
+            exit 0
+          fi
+          PREVIOUS="$(cat "$BASE/.last-good-release" 2>/dev/null || true)"
+          case "$PREVIOUS" in
+            "$BASE"/releases/*) ;;
+            *) echo "Last known good release pointer is missing or unsafe."; exit 41 ;;
+          esac
+          test -d "$PREVIOUS" || { echo "Last known good release directory is missing."; exit 42; }
+          cd "$PREVIOUS"
+          docker compose -p naf-sookar -f docker-compose.production.yml up -d --build --remove-orphans
+          ln -sfn "$PREVIOUS" "$CURRENT"
+          for i in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:4000/health >/dev/null 2>&1 && curl -fsS http://127.0.0.1:3100/ >/dev/null 2>&1; then break; fi
+            [ "$i" = "45" ] && exit 43
+            sleep 4
+          done
+          test "$(readlink -f "$CURRENT")" = "$PREVIOUS"
+          echo "POST_DEPLOY_RELEASE_ROLLBACK_OK"
+          REMOTE
+
 
   publish-digibile-template:
     if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-digibile]')) }}

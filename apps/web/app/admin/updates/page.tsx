@@ -7,9 +7,12 @@ import {api} from "../../../lib/api";
 type Step={name:string;status:string;conclusion:string|null;number:number;startedAt:string|null;completedAt:string|null};
 type Stage={id:number;name:string;status:string;conclusion:string|null;startedAt:string|null;completedAt:string|null;url:string;steps:Step[]};
 type Status={configured:boolean;repository:string;workflow:string;workflowState?:string;mainSha?:string|null;deployedSha?:string|null;updateAvailable?:boolean;targetSha?:string|null;pendingUpdates?:{order:number;sha:string;message:string;author:string;date:string|null;ready:boolean}[];nextUpdate?:{sha:string;message:string;author:string;date:string|null}|null;progress:number;failed:boolean;running:boolean;run?:{id:number;status:string;conclusion:string|null;sha:string;createdAt:string;updatedAt:string;url:string}|null;stages:Stage[]};
+type UpdatePackage={id:string;version:string;source_commit:string;base_commit:string;description:string;release_notes:string[];file_manifest:Record<string,string>;migration_files:string[];sha256:string;size_bytes:number|string;file_count:number;status:string;uploaded_at:string;install_requested_at:string|null;completed_at:string|null;failure_reason:string|null};
 type DatabaseStatus={engine:string;totalMigrations:number;appliedCount:number;pendingCount:number;latestApplied:{version:string;applied_at:string}|null;recentApplied:{version:string;applied_at:string}[];pendingMigrations:string[]};
 
 const active=["queued","in_progress","waiting","requested","pending"];
+function packageStatus(s:string){return s==="applied"?"نصب و تأییدشده":s==="installing"?"در حال ساخت و استقرار":s==="failed"?"ناموفق؛ آماده تلاش مجدد":"بارگذاری‌شده؛ در انتظار تأیید مدیر";}
+function formatBytes(value:number|string){const n=Number(value)||0;return n>=1024*1024?(n/1024/1024).toFixed(1)+" MB":(n/1024).toFixed(0)+" KB";}
 function label(s:string){if(s==="success")return "موفق";if(s==="failed")return "ناموفق";if(s==="running")return "در حال اجرا";return "در انتظار";}
 
 export default function UpdatesPage(){
@@ -29,11 +32,19 @@ export default function UpdatesPage(){
  const [githubConnection,setGithubConnection]=useState<{configured:boolean;source:string|null;masked:string|null;repository:string;workflow:string;workflowState?:string}|null>(null);
  const [savingGithub,setSavingGithub]=useState(false);
  const [githubMessage,setGithubMessage]=useState("");
+ const [packages,setPackages]=useState<UpdatePackage[]>([]);
+ const [zipFile,setZipFile]=useState<File|null>(null);
+ const [installPassword,setInstallPassword]=useState("");
+ const [uploadingZip,setUploadingZip]=useState(false);
+ const [installingZip,setInstallingZip]=useState<string|null>(null);
+ const [packageMessage,setPackageMessage]=useState("");
+ const [packageError,setPackageError]=useState("");
  const load=useCallback(async()=>{try{setError("");setStatus(await api<Status>("/api/platform/update-status"))}catch(e){setError(e instanceof Error?e.message:"خطا در دریافت وضعیت انتشار")}finally{setLoading(false)}},[]);
  async function loadDatabase(){try{setDatabaseError("");setDatabaseStatus(await api<DatabaseStatus>("/api/platform/database-status"))}catch(e){setDatabaseError(e instanceof Error?e.message:"وضعیت پایگاه داده دریافت نشد")}}
- useEffect(()=>{load(); loadGithubConnection(); loadDatabase()},[load]);
+ async function loadPackages(){try{const result=await api<{items:UpdatePackage[]}>("/api/platform/packages");setPackages(result.items||[])}catch(e){setPackageError(e instanceof Error?e.message:"فهرست بسته‌های نسخه دریافت نشد")}}
+ useEffect(()=>{load(); loadGithubConnection(); loadDatabase(); loadPackages()},[load]);
  async function loadGithubConnection(){try{setGithubConnection(await api("/api/platform/github-connection"))}catch(e){setGithubMessage(e instanceof Error?e.message:"وضعیت اتصال GitHub دریافت نشد")}}
- useEffect(()=>{const id=window.setInterval(()=>{if(status?.running||status?.updateAvailable){load();loadDatabase()}},4000);return()=>window.clearInterval(id)},[status,load]);
+ useEffect(()=>{const id=window.setInterval(()=>{if(status?.running||status?.updateAvailable||packages.some(item=>item.status==="installing")){load();loadDatabase();loadPackages()}},4000);return()=>window.clearInterval(id)},[status,packages,load]);
  const buildSuccess=status?.run?.conclusion==="success";
  const deployedHttpsSuccess=Boolean(status?.stages.some(stage=>stage.steps.some(step=>step.name==="Verify public HTTPS endpoint"&&step.conclusion==="success")));
  const success=Boolean(buildSuccess&&deployedHttpsSuccess&&status?.deployedSha&&status.deployedSha===status.run?.sha);
@@ -49,6 +60,28 @@ export default function UpdatesPage(){
   setSavingGithub(true);setGithubMessage("");
   try{const result=await api<{message?:string}>("/api/platform/github-connection",{method:"DELETE"});setGithubMessage(result.message||"توکن حذف شد.");await loadGithubConnection();await load();}
   catch(e){setGithubMessage(e instanceof Error?e.message:"حذف توکن انجام نشد")}finally{setSavingGithub(false)}
+ }
+ async function uploadZip(){
+  if(!zipFile||uploadingZip)return;
+  setUploadingZip(true);setPackageError("");setPackageMessage("");
+  try{
+   const result=await api<{package:UpdatePackage;message:string}>("/api/platform/packages/upload",{method:"POST",headers:{"Content-Type":"application/zip"},body:zipFile});
+   setPackageMessage(result.message||("نسخه "+result.package.version+" ثبت شد."));
+   setZipFile(null);
+   await loadPackages();
+  }catch(e){setPackageError(e instanceof Error?e.message:"بارگذاری و بررسی بسته ناموفق بود")}finally{setUploadingZip(false)}
+ }
+ async function installZip(id:string,version:string){
+  if(installingZip)return;
+  if(installPassword.length<8){setPackageError("برای نصب نسخه، رمز عبور فعلی مدیر را در بخش تأیید نصب وارد کنید");return;}
+  if(!window.confirm("نسخه "+version+" پس از تطبیق SHA-256، commit منبع، فایل‌ها و Migrationها ساخته می‌شود. در صورت شکست بررسی سلامت، نسخه قبلی بازمی‌گردد. نصب آغاز شود؟"))return;
+  setInstallingZip(id);setPackageError("");setPackageMessage("");
+  try{
+   const result=await api<{message?:string}>("/api/platform/packages/"+id+"/install",{method:"POST",body:JSON.stringify({currentPassword:installPassword})});
+   setPackageMessage(result.message||"ساخت و استقرار نسخه آغاز شد.");
+   setInstallPassword("");
+   await loadPackages();await load();
+  }catch(e){setPackageError(e instanceof Error?e.message:"شروع استقرار بسته ناموفق بود")}finally{setInstallingZip(null)}
  }
  async function triggerUpdate(){
   if(triggering)return;
@@ -103,6 +136,39 @@ export default function UpdatesPage(){
    <div className="github-connection-meta"><span>مخزن: <code>{githubConnection?.repository||"digibile/negar-azin-fadak-platform"}</code></span><span>Workflow: <code>{githubConnection?.workflow||"deploy-sookar-main.yml"}</code></span><span>توکن: <code>{githubConnection?.masked||"تنظیم نشده"}</code></span><span>منبع: {githubConnection?.source==="panel"?"پنل":githubConnection?.source==="environment"?"Environment":"-"}</span></div>
    {githubMessage&&<div className="update-success">{githubMessage}</div>}
    <small>خود GitHub PAT فقط توسط GitHub صادر می‌شود. اینجا محل ثبت، اعتبارسنجی، تعویض و حذف امن آن است.</small>
+  </section>
+  <section className="update-card package-upload-card">
+   <div className="release-lifecycle-head"><div><h3>بارگذاری بسته نسخه (ZIP)</h3><p>بسته فقط پس از بررسی manifest، نسخه، commit پایه، فهرست فایل‌ها و هش‌ها قابل نصب است. بارگذاری به‌تنهایی هیچ فایلی را روی سرور تغییر نمی‌دهد.</p></div><strong>نصب کنترل‌شده</strong></div>
+   <div className="github-connection-row">
+    <input type="file" accept=".zip,application/zip" onChange={e=>setZipFile(e.target.files?.[0]||null)} aria-label="انتخاب بسته به‌روزرسانی ZIP"/>
+    <button className="admin-link release-trigger-button" onClick={uploadZip} disabled={!zipFile||uploadingZip}>{uploadingZip?"در حال دریافت و بررسی...":"بروزرسانی نسخه‌بندی‌شده"}</button>
+   </div>
+   {zipFile&&<small>فایل انتخاب‌شده: <code>{zipFile.name}</code> · {formatBytes(zipFile.size)}</small>}
+   <label className="update-label" htmlFor="update-install-password">رمز عبور مدیر برای تأیید نصب نسخه</label>
+   <input id="update-install-password" type="password" autoComplete="current-password" value={installPassword} onChange={e=>setInstallPassword(e.target.value)} placeholder="رمز فعلی مدیر را فقط هنگام نصب وارد کنید"/>
+
+   {packageMessage&&<div className="update-success">{packageMessage}</div>}
+   {packageError&&<div className="error">{packageError}</div>}
+   <small>قالب بسته: manifest.json + payload/ + SHA-256 فایل‌ها · حداکثر حجم ZIP: ۲۵۶ مگابایت · پیش از استقرار، پشتیبان PostgreSQL تهیه می‌شود و در صورت شکست بررسی سلامت، Release قبلی فعال می‌ماند.</small>
+  </section>
+  <section className="pending-releases">
+   <div className="release-lifecycle-head"><h3>نسخه‌های بارگذاری‌شده و تاریخچه نصب</h3><span>{packages.length} بسته ثبت‌شده</span></div>
+   {!packages.length?<p>هنوز بسته نسخه‌ای بارگذاری نشده است.</p>:<div className="pending-release-list">
+    {packages.map(item=><article className={"pending-release "+(item.status==="applied"?"ready":item.status==="installing"?"locked":"")} key={item.id}>
+     <div className="release-lifecycle-head"><div><strong>نسخه {item.version}</strong><p>{item.description||"بسته به‌روزرسانی سامانه"}</p></div><span>{packageStatus(item.status)}</span></div>
+     <div className="release-summary">
+      <div><span>Commit منبع</span><code>{item.source_commit.slice(0,12)}</code></div>
+      <div><span>Commit پایه</span><code>{item.base_commit.slice(0,12)}</code></div>
+      <div><span>فایل‌ها / حجم</span><strong>{item.file_count} · {formatBytes(item.size_bytes)}</strong></div>
+      <div><span>SHA-256 بسته</span><code>{item.sha256.slice(0,16)}…</code></div>
+     </div>
+     {item.release_notes?.length>0&&<div><strong>تغییرات نسخه</strong><ul>{item.release_notes.map((note,index)=><li key={index}>{note}</li>)}</ul></div>}
+     <details><summary>فهرست فایل‌های بسته ({Object.keys(item.file_manifest||{}).length})</summary><ul>{Object.entries(item.file_manifest||{}).map(([name,hash])=><li key={name}><code>{name}</code> · <code>{hash.slice(0,16)}…</code></li>)}</ul></details>
+     {item.migration_files?.length>0&&<div><strong>Migrationهای همراه نسخه</strong><ul>{item.migration_files.map(name=><li key={name}><code>{name}</code></li>)}</ul></div>}
+     {item.failure_reason&&<div className="error">{item.failure_reason}</div>}
+     <div className="platform-update-actions"><button className="admin-link release-trigger-button" onClick={()=>installZip(item.id,item.version)} disabled={item.status==="applied"||item.status==="installing"||installingZip!==null}>{installingZip===item.id?"در حال ارسال...":item.status==="failed"?"تلاش مجدد برای نصب":"تأیید و نصب نسخه"}</button></div>
+    </article>)}
+   </div>}
   </section>
   <section className="update-card database-status-card">
    <div className="release-lifecycle-head"><div><h3>وضعیت پایگاه داده PostgreSQL</h3><p>وضعیت واقعی ثبت Migrationها در پایگاه داده متصل به سامانه؛ بدون داده نمایشی.</p></div><strong>{databaseStatus?databaseStatus.pendingCount===0?"ساختار به‌روز":"نیازمند بررسی":"در حال بررسی"}</strong></div>

@@ -41,6 +41,7 @@ services:
       - "127.0.0.1:4000:4000"
     volumes:
       - catalog_media:/app/media
+      - platform_updates:/app/platform-updates
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,3 +80,4 @@ services:
 volumes:
   postgres_data:
   catalog_media:
+  platform_updates:
