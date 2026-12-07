@@ -15,6 +15,7 @@ on:
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
+      - "deploy/sookar/**"
       - ".github/workflows/deploy-sookar-main.yml"
   workflow_dispatch:
     inputs:
@@ -75,6 +76,15 @@ jobs:
           node-version: 22
       - name: Enable pnpm
         run: corepack enable && corepack prepare pnpm@12.3.4 --activate
+      - name: Validate standalone Sookar installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deploy/sookar/install.sh
+          test -s deploy/sookar/README-FA.md
+          test -s deploy/sookar/.env.production.example
+          ! grep -R -nE 'CHANGE_ME_(POSTGRES_PASSWORD|JWT_SECRET|ADMIN_PASSWORD)' deploy/sookar/install.sh
+          echo "SOOKAR_INSTALLER_STATIC_CHECK_OK"
       - name: Install API dependencies
         working-directory: .
         run: pnpm install --frozen-lockfile
