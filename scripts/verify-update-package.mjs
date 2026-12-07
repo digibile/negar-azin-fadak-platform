@@ -8,8 +8,8 @@ function unzip(args,maxBuffer=64*1024*1024) {
 }
 function allowed(p) {
   if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\")||p.split("/").some(x=>!x||x==="."||x==="..")) return false;
-  if(["package.json","pnpm-lock.yaml","pnpm-workspace.yaml","docker-compose.production.yml","README.md","CHANGELOG.md"].includes(p)) return true;
-  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/"].some(root=>p.startsWith(root));
+  if(["package.json","pnpm-lock.yaml","pnpm-workspace.yaml","docker-compose.production.yml","docker-compose.codespaces.yml","README.md","CHANGELOG.md","vercel.json",".github/CODEOWNERS"].includes(p)) return true;
+  return ["apps/api/","apps/web/","packages/","database/migrations/","scripts/","docs/architecture/",".devcontainer/",".github/workflows/"].some(root=>p.startsWith(root));
 }
 function fail(message){console.error("UPDATE_PACKAGE_REJECTED: "+message);process.exit(2);}
 const [zip,targetSha]=process.argv.slice(2);
