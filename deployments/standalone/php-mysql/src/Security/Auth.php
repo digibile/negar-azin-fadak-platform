@@ -29,7 +29,7 @@ final class Auth
         $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
         $stmt->execute([(string)$_SESSION['user']['id'], hash('sha256', session_id())]);
         $user = $stmt->fetch();
-        return $user ? ['id'=>(int)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']] : null;
+        return $user ? ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']] : null;
     }
     public static function requireCsrf(Request $request): void {
         if (in_array($request->method(), ['GET','HEAD','OPTIONS'], true)) return;
