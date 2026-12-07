@@ -9,6 +9,7 @@ use Sookar\Security\Auth;
 use Sookar\Security\Captcha;
 use Sookar\Database\Database;
 use Sookar\Security\Identity;
+use Sookar\Security\Otp;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
@@ -44,6 +45,7 @@ $method = $request->method();
 
 try {
     if (Identity::dispatch($request, $path, $method)) { exit; }
+    if (Otp::dispatch($request, $path, $method)) { exit; }
     if ($method === 'GET' && $path === '/health') {
         Database::connection()->query('SELECT 1');
         Response::json(['status' => 'ok', 'database' => 'ok', 'version' => Sookar\VERSION]);
