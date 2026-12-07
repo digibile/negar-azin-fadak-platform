@@ -8,7 +8,7 @@ use Sookar\Http\Request;
 final class Auth
 {
     public static function login(string $email, string $password): ?array {
-        $email = mb_strtolower(trim($email), 'UTF-8');
+        $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') return null;
         $db = Database::connection();
         $stmt = $db->prepare("SELECT id,email,full_name,role,password_hash,status FROM users WHERE email=? LIMIT 1");
