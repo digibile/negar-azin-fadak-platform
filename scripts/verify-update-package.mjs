@@ -4,7 +4,7 @@ import fs from "node:fs";
 import {execFileSync} from "node:child_process";
 
 function unzip(args,maxBuffer=64*1024*1024) {
-  return execFileSync("unzip",args,{encoding:"buffer",maxBuffer});
+  return execFileSync("unzip",args,{encoding:null,maxBuffer});
 }
 function allowed(p) {
   if(!/^[A-Za-z0-9._/-]{1,240}$/.test(p)||p.startsWith("/")||p.includes("\\")||p.split("/").some(x=>!x||x==="."||x==="..")) return false;
@@ -22,8 +22,8 @@ if(new Set(entries).size!==entries.length) fail("Duplicate ZIP entries are forbi
 if(entries.some(x=>x.endsWith("/")||x.startsWith("/")||x.includes("\\")||x.split("/").some(p=>p===".."||p==="."))) fail("Unsafe ZIP entry path.");
 let manifest;
 try { manifest=JSON.parse(unzip(["-p",zip,"manifest.json"],2*1024*1024).toString("utf8")); } catch { fail("manifest.json is missing or invalid."); }
-if(manifest.format_version!==1||manifest.name!=="negar-azin-fadak-platform") fail("Unsupported package format or product name.");
-if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(String(manifest.version||""))) fail("Invalid semantic version.");
+if(manifest.format_version!==1||manifest.name!=="negar-azin-fadak-platform"||manifest.source_ref!=="main") fail("Unsupported package format or product name.");
+if(!/^\d+\.\d+\.\d+$/.test(String(manifest.version||""))) fail("Invalid semantic version.");
 if(String(manifest.source_commit||"").toLowerCase()!==targetSha.toLowerCase()) fail("Package source_commit does not match the requested deployment SHA.");
 if(!/^([a-f0-9]{40})$/i.test(String(manifest.base_commit||""))) fail("Invalid base_commit.");
 if(!Array.isArray(manifest.release_notes)||manifest.release_notes.length>30||manifest.release_notes.some(x=>typeof x!=="string"||x.length>1000)) fail("Invalid release notes.");
