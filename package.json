@@ -8,6 +8,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "pnpm -r --if-present lint",
-    "verify:platform": "node scripts/verify-platform-integrity.mjs && node scripts/verify-commerce-integrity.mjs"
+    "verify:platform": "node scripts/verify-platform-integrity.mjs && node scripts/verify-commerce-integrity.mjs",
+    "codespaces:start": "bash .devcontainer/start-preview.sh",
+    "codespaces:rebuild": "docker compose --env-file .env.codespaces -f docker-compose.production.yml -f docker-compose.codespaces.yml up -d --build"
   }
 }
