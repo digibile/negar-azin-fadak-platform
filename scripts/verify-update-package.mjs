@@ -71,5 +71,6 @@ for(const p of names) {
 console.log("UPDATE_PACKAGE_VALID");
 console.log("UPDATE_PACKAGE_VERSION="+manifest.version);
 console.log("UPDATE_PACKAGE_SOURCE_SHA="+targetSha);
+console.log("UPDATE_PACKAGE_BASE_SHA="+manifest.base_commit);
 console.log("UPDATE_PACKAGE_FILES="+names.length);
 console.log("UPDATE_PACKAGE_MIGRATIONS="+names.filter(x=>x.startsWith("database/migrations/")).length);
