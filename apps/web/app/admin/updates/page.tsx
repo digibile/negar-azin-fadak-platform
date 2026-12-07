@@ -34,6 +34,7 @@ export default function UpdatesPage(){
  const [githubMessage,setGithubMessage]=useState("");
  const [packages,setPackages]=useState<UpdatePackage[]>([]);
  const [zipFile,setZipFile]=useState<File|null>(null);
+ const [installPassword,setInstallPassword]=useState("");
  const [uploadingZip,setUploadingZip]=useState(false);
  const [installingZip,setInstallingZip]=useState<string|null>(null);
  const [packageMessage,setPackageMessage]=useState("");
@@ -72,11 +73,13 @@ export default function UpdatesPage(){
  }
  async function installZip(id:string,version:string){
   if(installingZip)return;
+  if(installPassword.length<8){setPackageError("برای نصب نسخه، رمز عبور فعلی مدیر را در بخش تأیید نصب وارد کنید");return;}
   if(!window.confirm("نسخه "+version+" پس از تطبیق SHA-256، commit منبع، فایل‌ها و Migrationها ساخته می‌شود. در صورت شکست بررسی سلامت، نسخه قبلی بازمی‌گردد. نصب آغاز شود؟"))return;
   setInstallingZip(id);setPackageError("");setPackageMessage("");
   try{
-   const result=await api<{message?:string}>("/api/platform/packages/"+id+"/install",{method:"POST",body:JSON.stringify({})});
+   const result=await api<{message?:string}>("/api/platform/packages/"+id+"/install",{method:"POST",body:JSON.stringify({currentPassword:installPassword})});
    setPackageMessage(result.message||"ساخت و استقرار نسخه آغاز شد.");
+   setInstallPassword("");
    await loadPackages();await load();
   }catch(e){setPackageError(e instanceof Error?e.message:"شروع استقرار بسته ناموفق بود")}finally{setInstallingZip(null)}
  }
@@ -138,12 +141,15 @@ export default function UpdatesPage(){
    <div className="release-lifecycle-head"><div><h3>بارگذاری بسته نسخه (ZIP)</h3><p>بسته فقط پس از بررسی manifest، نسخه، commit پایه، فهرست فایل‌ها و هش‌ها قابل نصب است. بارگذاری به‌تنهایی هیچ فایلی را روی سرور تغییر نمی‌دهد.</p></div><strong>نصب کنترل‌شده</strong></div>
    <div className="github-connection-row">
     <input type="file" accept=".zip,application/zip" onChange={e=>setZipFile(e.target.files?.[0]||null)} aria-label="انتخاب بسته به‌روزرسانی ZIP"/>
-    <button className="admin-link release-trigger-button" onClick={uploadZip} disabled={!zipFile||uploadingZip}>{uploadingZip?"در حال دریافت و بررسی...":"بارگذاری و بررسی بسته"}</button>
+    <button className="admin-link release-trigger-button" onClick={uploadZip} disabled={!zipFile||uploadingZip}>{uploadingZip?"در حال دریافت و بررسی...":"بروزرسانی نسخه‌بندی‌شده"}</button>
    </div>
    {zipFile&&<small>فایل انتخاب‌شده: <code>{zipFile.name}</code> · {formatBytes(zipFile.size)}</small>}
+   <label className="update-label" htmlFor="update-install-password">رمز عبور مدیر برای تأیید نصب نسخه</label>
+   <input id="update-install-password" type="password" autoComplete="current-password" value={installPassword} onChange={e=>setInstallPassword(e.target.value)} placeholder="رمز فعلی مدیر را فقط هنگام نصب وارد کنید"/>
+
    {packageMessage&&<div className="update-success">{packageMessage}</div>}
    {packageError&&<div className="error">{packageError}</div>}
-   <small>قالب بسته: manifest.json + payload/ + SHA-256 فایل‌ها · حداکثر حجم ZIP: ۲۵۶ مگابایت · حذف فایل و دستکاری مستقیم کانتینر مجاز نیست.</small>
+   <small>قالب بسته: manifest.json + payload/ + SHA-256 فایل‌ها · حداکثر حجم ZIP: ۲۵۶ مگابایت · پیش از استقرار، پشتیبان PostgreSQL تهیه می‌شود و در صورت شکست بررسی سلامت، Release قبلی فعال می‌ماند.</small>
   </section>
   <section className="pending-releases">
    <div className="release-lifecycle-head"><h3>نسخه‌های بارگذاری‌شده و تاریخچه نصب</h3><span>{packages.length} بسته ثبت‌شده</span></div>
