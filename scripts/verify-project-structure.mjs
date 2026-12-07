@@ -31,10 +31,10 @@ for(const name of migrationFiles){
 const codespacesStart=readFileSync(join(root,".devcontainer/start-preview.sh"),"utf8");
 const gitignore=readFileSync(join(root,".gitignore"),"utf8");
 assert.ok(codespacesStart.includes('chmod 600 "$ENV_FILE"'),"Codespaces secrets must always use private file permissions");
-assert.ok(codespacesStart.includes('"\${COMPOSE[@]}" up -d --remove-orphans'),"Codespaces reconnect must use the stable Compose startup path");
-assert.ok(!/git\\s+(fetch|pull|merge)/.test(codespacesStart),"Codespaces reconnect must never mutate the checked-out source branch");
+assert.ok(codespacesStart.includes('"${COMPOSE[@]}" up -d --remove-orphans'),"Codespaces reconnect must use the stable Compose startup path");
+assert.ok(!/git\s+(fetch|pull|merge)/.test(codespacesStart),"Codespaces reconnect must never mutate the checked-out source branch");
 assert.ok(!codespacesStart.includes("--build"),"Normal Codespaces reconnect must not force a rebuild");
-assert.ok(gitignore.split(/\\r?\\n/).includes(".env.*"),"Local environment and Codespaces secret files must be ignored by Git");
+assert.ok(gitignore.split(/\r?\n/).includes(".env.*"),"Local environment and Codespaces secret files must be ignored by Git");
 
 const workflows=readdirSync(join(root,".github/workflows")).filter(name=>/\.ya?ml$/i.test(name));
 assert.deepEqual(workflows,["deploy-sookar-main.yml"],"Exactly one canonical GitHub Actions workflow must exist");
