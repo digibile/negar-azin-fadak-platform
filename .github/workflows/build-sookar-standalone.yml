@@ -59,6 +59,10 @@ jobs:
         env:
           API_INTERNAL_URL: http://127.0.0.1:4000
         run: pnpm --filter @naf/web build
+      - name: Apply the complete PostgreSQL migration chain
+        env:
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+        run: pnpm --filter @naf/api migrate
       - name: Run API unit and integration tests
         env:
           NODE_ENV: test
@@ -72,7 +76,33 @@ jobs:
           ADMIN_EMAIL: ci-admin@example.invalid
           ADMIN_PASSWORD: CI-only-password-123
         run: pnpm --filter @naf/api test
-      - name: Validate production Compose configuration
+      - name: Smoke test API and standalone web server
+        env:
+          NODE_ENV: production
+          PORT: 4000
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+          CORS_ORIGIN: http://127.0.0.1:3000
+          API_INTERNAL_URL: http://127.0.0.1:4000
+        shell: bash
+        run: |
+          set -euo pipefail
+          node apps/api/dist/server.js > /tmp/sookar-api.log 2>&1 &
+          API_PID=$!
+          PORT=3000 HOSTNAME=127.0.0.1 API_INTERNAL_URL=http://127.0.0.1:4000 node apps/web/.next/standalone/apps/web/server.js > /tmp/sookar-web.log 2>&1 &
+          WEB_PID=$!
+          cleanup() { kill "$API_PID" "$WEB_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4000/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:4000/health
+          curl --fail --silent http://127.0.0.1:3000/health
+          curl --fail --silent http://127.0.0.1:3000/ > /dev/null
+      - name: Validate installer scripts and production Compose
         env:
           POSTGRES_PASSWORD: ci-only-password
           DATABASE_URL: postgresql://platform:ci-only-password@postgres:5432/negara_fadak
@@ -80,7 +110,11 @@ jobs:
           ADMIN_EMAIL: ci-admin@example.invalid
           ADMIN_PASSWORD: CI-only-password-123
           PUBLIC_ORIGIN: https://example.invalid
-        run: docker compose -f docker-compose.production.yml config --quiet
+        run: |
+          bash -n deployments/standalone/node-postgres/install.sh
+          bash -n deployments/standalone/node-postgres/backup.sh
+          bash -n deployments/standalone/node-postgres/upgrade.sh
+          docker compose -f docker-compose.production.yml config --quiet
       - name: Assemble offline-source installation ZIP
         shell: bash
         run: |
@@ -102,8 +136,6 @@ jobs:
             --exclude='**/.turbo' \
             --exclude='**/.cache' \
             -cf - . | tar -xf - -C "$STAGE"
-          cp -R deployments/standalone/node-postgres/. "$STAGE/"
-          printf 'version=%s\ncommit=%s\nbuilt_at=%s\n' "$VERSION" "$GITHUB_SHA" "$(date -u +%FT%TZ)" > "$STAGE/BUILD-METADATA.txt"
           mkdir -p dist
           (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/sookar-node-postgres-$VERSION-$SHORT_SHA.zip" sookar-node-postgres)
           cd dist
