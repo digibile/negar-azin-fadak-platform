@@ -159,8 +159,11 @@ if(!deployWorkflow.includes("workflow_dispatch:")||!deployWorkflow.includes("dep
 if(deployWorkflow.includes("Ensure DirectAdmin SSL is enabled"))throw new Error("Automatic SSL enablement must remain disabled to avoid certificate rate-limit loops");
 for(const step of ["Prepare SSH","Preflight Sookar.ir production target","Upload release","Deploy with rollback","Production health and release check","Reload DirectAdmin Nginx configuration","Configure DirectAdmin Nginx routes","Verify public HTTPS endpoint"]){
  const gatedStepStart=deployWorkflow.indexOf("- name: "+step);
- const gate=deployWorkflow.slice(gatedStepStart,gatedStepStart+500); if(gatedStepStart<0||!(gate.includes("if: ${{ inputs.deploy_to_server }}")||gate.includes("contains(github.event.head_commit.message, '[deploy-sookar]')")))throw new Error("Production step must require an explicit deployment marker or manual approval: "+step);
+ const gate=deployWorkflow.slice(gatedStepStart,gatedStepStart+500);
+ if(gatedStepStart<0||!gate.includes("if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}"))throw new Error("Production step must require explicit manual workflow approval: "+step);
 }
+if(deployWorkflow.includes("github.event.head_commit.message")||deployWorkflow.includes("[deploy-sookar]")||deployWorkflow.includes("[deploy-digibile]"))throw new Error("Commit messages must never trigger production deployment");
+if(!deployWorkflow.includes("if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile }}"))throw new Error("Digibile deployment must require explicit manual workflow approval");
 if(!deployWorkflow.includes("Upload reviewable build artifact")||deployWorkflow.indexOf("Package exact SHA")>deployWorkflow.indexOf("Upload reviewable build artifact"))throw new Error("Build artifact must be packaged before review upload");
 if(deployWorkflow.includes("if: ${{ github.event_name == 'push' || inputs.deploy_to_server }}"))throw new Error("A normal main push must never bypass explicit production deployment approval");
 if(!deployWorkflow.includes("group: sookar-production-direct")||!deployWorkflow.includes("cancel-in-progress: false"))throw new Error("Production deployment must be serialized and never cancelled by a newer push");
