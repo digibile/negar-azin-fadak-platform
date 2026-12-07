@@ -1,0 +1,47 @@
+name: Codespaces Configuration Validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".devcontainer/**"
+      - "docker-compose.codespaces.yml"
+      - "docker-compose.production.yml"
+      - "package.json"
+      - ".github/workflows/codespaces-validation.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".devcontainer/**"
+      - "docker-compose.codespaces.yml"
+      - "docker-compose.production.yml"
+      - "package.json"
+      - ".github/workflows/codespaces-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codespaces-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Dev Container JSON
+        run: node -e "JSON.parse(require('node:fs').readFileSync('.devcontainer/devcontainer.json', 'utf8'))"
+      - name: Validate startup shell syntax
+        run: bash -n .devcontainer/start-preview.sh
+      - name: Validate Compose configuration
+        env:
+          POSTGRES_PASSWORD: codespaces-ci-password
+          JWT_SECRET: codespaces-ci-jwt-secret
+          ADMIN_EMAIL: admin@example.invalid
+          ADMIN_PASSWORD: codespaces-ci-admin-password
+          PUBLIC_ORIGIN: http://localhost:3000
+          CODESPACE_NAME: validation
+        run: docker compose --env-file /dev/null -f docker-compose.production.yml -f docker-compose.codespaces.yml config --quiet
