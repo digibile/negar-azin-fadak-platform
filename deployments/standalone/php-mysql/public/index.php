@@ -8,6 +8,7 @@ use Sookar\Http\Response;
 use Sookar\Security\Auth;
 use Sookar\Security\Captcha;
 use Sookar\Database\Database;
+use Sookar\Security\Identity;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
