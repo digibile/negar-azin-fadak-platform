@@ -238,8 +238,14 @@ jobs:
           CSRF="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["csrfToken"];')"
           test -n "$CSRF"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/auth/me | grep -q 'ci-admin@example.invalid'
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/captcha-failed-login.json
+          BAD_TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha-failed-login.json"),true); echo $d["challenge"];')"
+          BAD_ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha-failed-login.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          BAD_LOGIN="$(curl -sS -o /tmp/bad-login.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -d "{\\"email\\":\\"ci-admin@example.invalid\\",\\"password\\":\\"wrong-password\\",\\"humanCheck\\":\\"$BAD_TOKEN\\",\\"humanAnswer\\":\\"$BAD_ANSWER\\"}" http://127.0.0.1:8088/api/auth/login)"
+          test "$BAD_LOGIN" = "401"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity.json
           grep -q '"canManageRoles":true' /tmp/identity.json
+          grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"groupKey":"ops-team","title":"گروه عملیات"}' http://127.0.0.1:8088/api/identity/groups | grep -q '"group_key":"ops-team"'
