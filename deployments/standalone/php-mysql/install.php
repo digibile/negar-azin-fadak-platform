@@ -32,6 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name = trim((string)($_POST['db_name'] ?? ''));
         $user = trim((string)($_POST['db_user'] ?? ''));
         $pass = (string)($_POST['db_password'] ?? '');
+        $smsKey = trim((string)($_POST['kavenegar_api_key'] ?? ''));
+        $smsSender = trim((string)($_POST['kavenegar_sender'] ?? ''));
         $email = strtolower(trim((string)($_POST['admin_email'] ?? '')));
         $adminPass = (string)($_POST['admin_password'] ?? '');
         $adminName = trim((string)($_POST['admin_name'] ?? 'مدیر سامانه'));
@@ -59,7 +61,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$adminId, $email, $hash, $adminName]);
 
         $config = [
-            'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'timezone'=>'Asia/Tehran'],
+            'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'otp_pepper'=>bin2hex(random_bytes(32)),'timezone'=>'Asia/Tehran'],
+            'sms'=>['kavenegar_api_key'=>$smsKey,'kavenegar_sender'=>$smsSender],
             'database'=>['host'=>$host,'port'=>$port,'name'=>$name,'user'=>$user,'password'=>$pass],
         ];
         $export = "<?php\ndeclare(strict_types=1);\nreturn " . var_export($config, true) . ";\n";
@@ -89,6 +92,7 @@ page('نصب آسان سوکار 2.0.0', '<h1>نصب آسان سوکار</h1><p 
 <div><label>نام پایگاه داده</label><input name="db_name" required></div>
 <div><label>نام کاربر پایگاه داده</label><input name="db_user" required></div>
 </div><label>گذرواژه پایگاه داده</label><input name="db_password" type="password" autocomplete="new-password">
+<hr><h3>درگاه پیامک (اختیاری)</h3><label>کلید API کاوه‌نگار</label><input name="kavenegar_api_key" type="password" autocomplete="new-password"><label>شماره فرستنده (در صورت نیاز)</label><input name="kavenegar_sender" autocomplete="off"><p class="muted">برای فعال شدن ورود پیامکی، کلید معتبر کاوه‌نگار را وارد کنید. کلید به‌صورت خصوصی در پوشه var ذخیره می‌شود.</p>
 <hr><h3>مدیر اصلی سامانه</h3><label>نام مدیر</label><input name="admin_name" value="مدیر سامانه" required>
 <label>ایمیل ورود</label><input name="admin_email" type="email" required>
 <label>گذرواژه مدیر (حداقل ۱۲ نویسه)</label><input name="admin_password" type="password" minlength="12" autocomplete="new-password" required>
