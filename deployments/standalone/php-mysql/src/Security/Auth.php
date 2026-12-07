@@ -10,26 +10,35 @@ final class Auth
     public static function login(string $email, string $password): ?array {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') return null;
-        $db = Database::connection();
-        $stmt = $db->prepare("SELECT id,email,full_name,role,password_hash,status FROM users WHERE email=? LIMIT 1");
-        $stmt->execute([$email]);
-        $user = $stmt->fetch();
+        $stmt = Database::connection()->prepare("SELECT id,email,full_name,role,password_hash,status FROM users WHERE email=? LIMIT 1");
+        $stmt->execute([$email]); $user=$stmt->fetch();
         if (!$user || $user['status'] !== 'active' || !password_verify($password, $user['password_hash'])) return null;
-        session_regenerate_id(true);
-        $csrf = bin2hex(random_bytes(32));
-        $_SESSION['user'] = ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']];
-        $_SESSION['csrf'] = $csrf;
-        $db->prepare('INSERT INTO security_sessions (session_hash,user_id,expires_at,created_at) VALUES (?,?,UTC_TIMESTAMP()+INTERVAL 8 HOUR,UTC_TIMESTAMP())')
-           ->execute([hash('sha256', session_id()), (string)$user['id']]);
+        return self::loginUser($user);
+    }
+    public static function loginUser(array $user): array {
+        $db=Database::connection(); session_regenerate_id(true);
+        $csrf=bin2hex(random_bytes(32));
+        $sessionId=self::uuid();
+        $ip=(string)($_SERVER['REMOTE_ADDR']??'127.0.0.1');
+        if(!filter_var($ip,FILTER_VALIDATE_IP))$ip='127.0.0.1';
+        $agent=substr((string)($_SERVER['HTTP_USER_AGENT']??''),0,1000);
+        $db->prepare("INSERT INTO security_sessions(id,user_id,ip_address,user_agent,started_at,last_seen_at,expires_at) VALUES(?,?,?,?,UTC_TIMESTAMP(),UTC_TIMESTAMP(),UTC_TIMESTAMP()+INTERVAL 8 HOUR)")
+           ->execute([$sessionId,(string)$user['id'],$ip,$agent]);
+        $_SESSION['user']=['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role'],'sessionId'=>$sessionId];
+        $_SESSION['csrf']=$csrf;
         return $_SESSION['user'];
+    }
+    private static function uuid(): string {
+        $b=random_bytes(16);$b[6]=chr((ord($b[6])&0x0f)|0x40);$b[8]=chr((ord($b[8])&0x3f)|0x80);
+        return vsprintf('%s%s-%s-%s-%s-%s%s%s',str_split(bin2hex($b),4));
     }
     public static function user(): ?array {
         if (!isset($_SESSION['user']['id'])) return null;
         $db = Database::connection();
-        $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.session_hash=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
-        $stmt->execute([(string)$_SESSION['user']['id'], hash('sha256', session_id())]);
+        $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.id=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
+        $stmt->execute([(string)$_SESSION['user']['id'], (string)($_SESSION['user']['sessionId']??'')]);
         $user = $stmt->fetch();
-        return $user ? ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role']] : null;
+        if(!$user)return null; $db->prepare('UPDATE security_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?')->execute([(string)$_SESSION['user']['sessionId']]); return ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role'],'sessionId'=>(string)$_SESSION['user']['sessionId']];
     }
     public static function requireCsrf(Request $request): void {
         if (in_array($request->method(), ['GET','HEAD','OPTIONS'], true)) return;
@@ -42,7 +51,7 @@ final class Auth
     public static function csrfToken(): ?string { return isset($_SESSION['user']) ? (string)($_SESSION['csrf'] ?? '') : null; }
     public static function logout(): void {
         if (isset($_SESSION['user']['id'])) {
-            Database::connection()->prepare('UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE session_hash=?')->execute([hash('sha256', session_id())]);
+            Database::connection()->prepare('UPDATE security_sessions SET revoked_at=UTC_TIMESTAMP() WHERE id=?')->execute([(string)($_SESSION['user']['sessionId']??'')]);
         }
         $_SESSION = [];
         if (ini_get('session.use_cookies')) {
