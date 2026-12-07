@@ -29,7 +29,7 @@ function create() {
   const baseCommit=run("git",["rev-parse",base]);
   run("git",["merge-base","--is-ancestor",baseCommit,sourceCommit]);
   const changes=run("git",["diff","--name-status",baseCommit,sourceCommit]).split("\n").filter(Boolean);
-  const unsupported=changes.filter(line=>/^(?:D|R\\d*|C\\d*)\\t/.test(line));
+  const unsupported=changes.filter(line=>/^(?:D|R\d*|C\d*)\t/.test(line));
   if(unsupported.length) throw new Error("ZIP update packages do not delete or rename files: "+unsupported.join(", "));
   const changed=run("git",["diff","--name-only","--diff-filter=AMT",baseCommit,sourceCommit]).split("\n").filter(Boolean).sort();
   if(!changed.length) throw new Error("No changed files exist between the supplied base and source commits.");
