@@ -185,6 +185,43 @@ jobs:
       - name: Web build
         working-directory: apps/web
         run: pnpm build
+      - name: Smoke test staged API and standalone web proxy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export NODE_ENV=test
+          export JWT_SECRET="ci-human-check-secret-with-at-least-32-characters"
+          API_PID=""
+          WEB_PID=""
+          cleanup(){ [[ -n "$WEB_PID" ]] && kill "$WEB_PID" 2>/dev/null || true; [[ -n "$API_PID" ]] && kill "$API_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          PORT=4001 HOST=127.0.0.1 node apps/api/dist/server.js >/tmp/sookar-api-smoke.log 2>&1 &
+          API_PID=$!
+          for attempt in $(seq 1 30); do curl -fsS --max-time 2 http://127.0.0.1:4001/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS --max-time 5 http://127.0.0.1:4001/health >/dev/null
+          STANDALONE_SERVER="$(find apps/web/.next/standalone -type f -path '*/apps/web/server.js' -print -quit)"
+          test -n "$STANDALONE_SERVER"
+          PORT=9262 HOSTNAME=127.0.0.1 API_INTERNAL_URL=http://127.0.0.1:4001 node "$STANDALONE_SERVER" >/tmp/sookar-web-smoke.log 2>&1 &
+          WEB_PID=$!
+          for attempt in $(seq 1 30); do curl -fsS --max-time 2 http://127.0.0.1:9262/ >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS --max-time 5 http://127.0.0.1:9262/ >/dev/null
+          CAPTCHA="$(curl -fsS --max-time 10 http://127.0.0.1:9262/api/auth/human-check)"
+          TOKEN="$(node -e 'const d=JSON.parse(process.argv[1]);if(!d.challenge||!d.question)process.exit(1);const p=JSON.parse(Buffer.from(d.challenge.split(".")[0],"base64url").toString("utf8"));if("a" in p||"b" in p)process.exit(2);process.stdout.write(d.challenge)' "$CAPTCHA")"
+          QUESTION="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).question)' "$CAPTCHA")"
+          ANSWER="$(node -e 'const m=process.argv[1].match(/(\\d+)\\s*\\+\\s*(\\d+)/);if(!m)process.exit(1);process.stdout.write(String(Number(m[1])+Number(m[2])))' "$QUESTION")"
+          WRONG_BODY="$(node -e 'process.stdout.write(JSON.stringify({phone:"09123456789",humanCheck:process.argv[1],humanAnswer:"999"}))' "$TOKEN")"
+          WRONG_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-wrong.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$WRONG_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$WRONG_STATUS" = 400
+          grep -q 'کد امنیتی نادرست' /tmp/sookar-captcha-wrong.json
+          CORRECT_BODY="$(node -e 'process.stdout.write(JSON.stringify({phone:"09123456789",humanCheck:process.argv[1],humanAnswer:process.argv[2]}))' "$TOKEN" "$ANSWER")"
+          CORRECT_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-correct.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$CORRECT_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$CORRECT_STATUS" = 503
+          grep -q 'سرویس ورود پیامکی هنوز پیکربندی نشده' /tmp/sookar-captcha-correct.json
+          REPLAY_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-replay.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$CORRECT_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$REPLAY_STATUS" = 400
+          grep -q 'کد امنیتی نادرست' /tmp/sookar-captcha-replay.json
+          bash -n install.sh start-staged.sh stop-staged.sh
+          echo "STANDALONE_API_PROXY_CAPTCHA_OTP_SMOKE_OK"
       - name: Validate Digibile product detail template against reference
         shell: bash
         run: |
