@@ -208,7 +208,7 @@ jobs:
           CAPTCHA="$(curl -fsS --max-time 10 http://127.0.0.1:9262/api/auth/human-check)"
           TOKEN="$(node -e 'const d=JSON.parse(process.argv[1]);if(!d.challenge||!d.question)process.exit(1);const p=JSON.parse(Buffer.from(d.challenge.split(".")[0],"base64url").toString("utf8"));if("a" in p||"b" in p)process.exit(2);process.stdout.write(d.challenge)' "$CAPTCHA")"
           QUESTION="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).question)' "$CAPTCHA")"
-          ANSWER="$(node -e 'const m=process.argv[1].match(/(\\d+)\\s*\\+\\s*(\\d+)/);if(!m)process.exit(1);process.stdout.write(String(Number(m[1])+Number(m[2])))' "$QUESTION")"
+          ANSWER="$(node -e 'const m=process.argv[1].match(/(\d+)\s*\+\s*(\d+)/);if(!m)process.exit(1);process.stdout.write(String(Number(m[1])+Number(m[2])))' "$QUESTION")"
           WRONG_BODY="$(node -e 'process.stdout.write(JSON.stringify({phone:"09123456789",humanCheck:process.argv[1],humanAnswer:"999"}))' "$TOKEN")"
           WRONG_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-wrong.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$WRONG_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
           test "$WRONG_STATUS" = 400
