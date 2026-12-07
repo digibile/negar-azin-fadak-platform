@@ -9,23 +9,17 @@ on:
     branches:
       - main
     paths:
-      - "apps/web/**"
-      - "apps/api/**"
-      - "database/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
       - "apps/**"
       - "packages/**"
       - "database/**"
       - "scripts/**"
       - "docs/architecture/**"
       - ".github/CODEOWNERS"
+      - ".github/workflows/deploy-sookar-main.yml"
       - "README.md"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - ".github/workflows/deploy-sookar-main.yml"
   workflow_dispatch:
     inputs:
       target_sha:
