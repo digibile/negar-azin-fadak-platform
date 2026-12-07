@@ -156,6 +156,7 @@ if(/^\s*push\s*:/m.test(deployWorkflow)&&!deployWorkflow.includes("if: ${{ githu
 if(!/^on:\s*\n(?:[\s\S]*?\n)?\s+workflow_dispatch:/m.test(deployWorkflow))throw new Error("Unified workflow must expose one explicit manual build/deploy entry point");
 if(!dynamicMenu.includes('router.get("/api/dashboard/menu-tree"')||!server.includes("app.use(dynamicMenuRouter)"))throw new Error("Canonical dashboard menu-tree API is missing or not mounted");
 if(!deployWorkflow.includes("workflow_dispatch:")||!deployWorkflow.includes("deploy_to_server:")||!deployWorkflow.includes("default: false"))throw new Error("Manual deployment must require an explicit approval input");
+if(!deployWorkflow.includes("Verify exact release SHA belongs to main")||!deployWorkflow.includes("git merge-base --is-ancestor \"$TARGET_SHA\" FETCH_HEAD")||!deployWorkflow.includes("test \"$(git rev-parse HEAD)\" = \"$TARGET_SHA\""))throw new Error("Production deployment must verify the exact requested SHA is already reachable from main");
 if(deployWorkflow.includes("Ensure DirectAdmin SSL is enabled"))throw new Error("Automatic SSL enablement must remain disabled to avoid certificate rate-limit loops");
 for(const step of ["Prepare SSH","Preflight Sookar.ir production target","Upload release","Deploy with rollback","Production health and release check","Reload DirectAdmin Nginx configuration","Configure DirectAdmin Nginx routes","Verify public HTTPS endpoint"]){
  const gatedStepStart=deployWorkflow.indexOf("- name: "+step);
