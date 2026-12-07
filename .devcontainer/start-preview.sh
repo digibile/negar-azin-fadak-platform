@@ -25,6 +25,9 @@ EOF
   echo "Created a private .env.codespaces file with generated local credentials."
 fi
 
+# Existing local secrets must receive the same restrictive permissions.
+chmod 600 "$ENV_FILE"
+
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not ready. Wait for the Codespace container engine, then run: pnpm codespaces:start" >&2
   exit 1
