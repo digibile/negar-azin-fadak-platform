@@ -1,5 +1,5 @@
 name: Deploy Sookar Main Safely
-run-name: Build and review exact release ${{ inputs.target_sha || github.sha }}
+run-name: Build and review exact release ${{ inputs.target_sha || github.sha }} ${{ inputs.update_package_id && format('· ZIP {0}', inputs.update_package_id) || '' }}
 
 on:
   push:
@@ -43,6 +43,14 @@ on:
         description: "Management panel requester"
         required: false
         type: string
+      update_package_id:
+        description: "Reviewed ZIP package uploaded from the management panel"
+        required: false
+        type: string
+      update_package_token:
+        description: "Short-lived one-time download token for the uploaded ZIP package"
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && 'sookar-production-direct' || github.ref }}
@@ -78,7 +86,7 @@ jobs:
         with:
           ref: ${{ inputs.target_sha || github.sha }}
       - name: Verify exact release SHA belongs to main
-        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.deploy_to_server || inputs.deploy_to_digibile) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && (inputs.deploy_to_server || inputs.deploy_to_digibile || inputs.update_package_id != '') }}
         shell: bash
         env:
           TARGET_SHA: ${{ inputs.target_sha }}
@@ -93,6 +101,23 @@ jobs:
           fi
           git merge-base --is-ancestor "$TARGET_SHA" FETCH_HEAD || { echo "Only commits already reachable from main may be deployed."; exit 4; }
           echo "RELEASE_SHA_VERIFIED_ON_MAIN=$TARGET_SHA"
+      - name: Download and verify manager-uploaded ZIP update
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_package_id != '' }}
+        shell: bash
+        env:
+          PACKAGE_ID: ${{ inputs.update_package_id }}
+          PACKAGE_TOKEN: ${{ inputs.update_package_token }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PACKAGE_ID" =~ ^[0-9a-fA-F-]{36}$ ]] || { echo "Invalid update package ID."; exit 5; }
+          [[ "$PACKAGE_TOKEN" =~ ^[A-Za-z0-9_-]{40,80}$ ]] || { echo "Missing or invalid one-time package token."; exit 6; }
+          curl --fail --silent --show-error --connect-timeout 20 --max-time 300 \
+            -H "Authorization: Bearer $PACKAGE_TOKEN" \
+            "https://sookar.ir/api/platform/packages/$PACKAGE_ID/download" \
+            -o /tmp/naf-platform-update.zip
+          node scripts/verify-update-package.mjs /tmp/naf-platform-update.zip "$TARGET_SHA"
+          rm -f /tmp/naf-platform-update.zip
       - name: Validate Codespaces configuration
         shell: bash
         env:
