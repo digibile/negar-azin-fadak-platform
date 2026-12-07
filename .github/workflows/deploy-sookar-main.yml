@@ -9,13 +9,19 @@ on:
     branches:
       - main
     paths:
-      - "apps/web/**"
-      - "apps/api/**"
+      - "apps/**"
+      - "packages/**"
       - "database/**"
+      - "scripts/**"
+      - "docs/architecture/**"
+      - ".github/CODEOWNERS"
+      - ".github/workflows/deploy-sookar-main.yml"
+      - "README.md"
+      - "docs/releases/**"
+      - "install.sh"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
-      - ".github/workflows/deploy-sookar-main.yml"
   workflow_dispatch:
     inputs:
       target_sha:
@@ -87,6 +93,27 @@ jobs:
       - name: Database migrations
         working-directory: apps/api
         run: pnpm migrate
+      - name: Verify upgrade from the original standalone ZIP database schema
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          create schema captcha_legacy_check;
+          create table captcha_legacy_check.human_check_challenges (
+            nonce_hash char(64) primary key,
+            expires_at timestamptz not null,
+            attempts integer not null default 0 check (attempts >= 0 and attempts <= 5),
+            consumed_at timestamptz,
+            created_at timestamptz not null default now()
+          );
+          insert into captcha_legacy_check.human_check_challenges(nonce_hash,expires_at)
+          values(repeat('a',64),now()+interval '5 minutes');
+          SQL
+          PGOPTIONS='-c search_path=captcha_legacy_check' psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f database/migrations/169_human_check_answer_hash.sql
+          LEGACY_RESULT="$(psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "select answer_hash=repeat('0',64) and consumed_at is not null from captcha_legacy_check.human_check_challenges")"
+          test "$LEGACY_RESULT" = t
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'drop schema captcha_legacy_check cascade'
+          echo "LEGACY_CAPTCHA_SCHEMA_UPGRADE_OK"
       - name: API tests
         working-directory: apps/api
         run: pnpm test
@@ -179,6 +206,43 @@ jobs:
       - name: Web build
         working-directory: apps/web
         run: pnpm build
+      - name: Smoke test staged API and standalone web proxy
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          export NODE_ENV=test
+          export JWT_SECRET="ci-human-check-secret-with-at-least-32-characters"
+          API_PID=""
+          WEB_PID=""
+          cleanup(){ [[ -n "$WEB_PID" ]] && kill "$WEB_PID" 2>/dev/null || true; [[ -n "$API_PID" ]] && kill "$API_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          PORT=4001 HOST=127.0.0.1 node apps/api/dist/server.js >/tmp/sookar-api-smoke.log 2>&1 &
+          API_PID=$!
+          for attempt in $(seq 1 30); do curl -fsS --max-time 2 http://127.0.0.1:4001/health >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS --max-time 5 http://127.0.0.1:4001/health >/dev/null
+          STANDALONE_SERVER="$(find apps/web/.next/standalone -type f -path '*/apps/web/server.js' -print -quit)"
+          test -n "$STANDALONE_SERVER"
+          PORT=9262 HOSTNAME=127.0.0.1 API_INTERNAL_URL=http://127.0.0.1:4001 node "$STANDALONE_SERVER" >/tmp/sookar-web-smoke.log 2>&1 &
+          WEB_PID=$!
+          for attempt in $(seq 1 30); do curl -fsS --max-time 2 http://127.0.0.1:9262/ >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS --max-time 5 http://127.0.0.1:9262/ >/dev/null
+          CAPTCHA="$(curl -fsS --max-time 10 http://127.0.0.1:9262/api/auth/human-check)"
+          TOKEN="$(node -e 'const d=JSON.parse(process.argv[1]);if(!d.challenge||!d.question)process.exit(1);const p=JSON.parse(Buffer.from(d.challenge.split(".")[0],"base64url").toString("utf8"));if("a" in p||"b" in p)process.exit(2);process.stdout.write(d.challenge)' "$CAPTCHA")"
+          QUESTION="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).question)' "$CAPTCHA")"
+          ANSWER="$(node -e 'const m=process.argv[1].match(/(\d+)\s*\+\s*(\d+)/);if(!m)process.exit(1);process.stdout.write(String(Number(m[1])+Number(m[2])))' "$QUESTION")"
+          WRONG_BODY="$(node -e 'process.stdout.write(JSON.stringify({phone:"09123456789",humanCheck:process.argv[1],humanAnswer:"999"}))' "$TOKEN")"
+          WRONG_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-wrong.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$WRONG_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$WRONG_STATUS" = 400
+          grep -q 'کد امنیتی نادرست' /tmp/sookar-captcha-wrong.json
+          CORRECT_BODY="$(node -e 'process.stdout.write(JSON.stringify({phone:"09123456789",humanCheck:process.argv[1],humanAnswer:process.argv[2]}))' "$TOKEN" "$ANSWER")"
+          CORRECT_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-correct.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$CORRECT_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$CORRECT_STATUS" = 503
+          grep -q 'سرویس ورود پیامکی هنوز پیکربندی نشده' /tmp/sookar-captcha-correct.json
+          REPLAY_STATUS="$(curl -sS --max-time 10 -o /tmp/sookar-captcha-replay.json -w '%{http_code}' -H 'Content-Type: application/json' -d "$CORRECT_BODY" http://127.0.0.1:9262/api/auth/otp/request)"
+          test "$REPLAY_STATUS" = 400
+          grep -q 'کد امنیتی نادرست' /tmp/sookar-captcha-replay.json
+          bash -n install.sh start-staged.sh stop-staged.sh
+          echo "STANDALONE_API_PROXY_CAPTCHA_OTP_SMOKE_OK"
       - name: Validate Digibile product detail template against reference
         shell: bash
         run: |
@@ -243,6 +307,42 @@ jobs:
           fi
           sha256sum /tmp/negar-platform.tar.gz | tee /tmp/negar-platform.tar.gz.sha256
 
+          # Full ZIP: source, PostgreSQL migrations, compiled API, and Next.js standalone runtime.
+          RELEASE_DIR=/tmp/sookar-full-release
+          rm -rf "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR"
+          tar -xzf /tmp/negar-platform.tar.gz -C "$RELEASE_DIR"
+          mkdir -p "$RELEASE_DIR/apps/web/.next"
+          cp -a apps/web/.next/standalone "$RELEASE_DIR/apps/web/.next/standalone"
+          cp -a apps/web/.next/static "$RELEASE_DIR/apps/web/.next/static"
+          STANDALONE_SERVER="$(find "$RELEASE_DIR/apps/web/.next/standalone" -type f -path "*/apps/web/server.js" -print -quit)"
+          if [[ -z "$STANDALONE_SERVER" ]]; then
+            echo "Next.js standalone server output is missing from the full release."
+            exit 1
+          fi
+          STANDALONE_APP_DIR="$(dirname "$STANDALONE_SERVER")"
+          mkdir -p "$STANDALONE_APP_DIR/.next/static"
+          cp -a "$RELEASE_DIR/apps/web/.next/static/." "$STANDALONE_APP_DIR/.next/static/"
+          if [[ -d "$RELEASE_DIR/apps/web/public" ]]; then
+            mkdir -p "$STANDALONE_APP_DIR/public"
+            cp -a "$RELEASE_DIR/apps/web/public/." "$STANDALONE_APP_DIR/public/"
+          fi
+          test -s "$RELEASE_DIR/apps/api/dist/server.js"
+          test -s "$RELEASE_DIR/apps/api/dist/migrate.js"
+          test -s "$RELEASE_DIR/database/migrations/168_one_time_human_check_challenges.sql"
+          test -s "$RELEASE_DIR/database/migrations/169_human_check_answer_hash.sql"
+          cat > "$RELEASE_DIR/RELEASE-MANIFEST.txt" <<EOF
+          release_id=${GITHUB_SHA}
+          commit_sha=${GITHUB_SHA}
+          repository=digibile/negar-azin-fadak-platform
+          database_migrations=database/migrations
+          EOF
+          (cd "$RELEASE_DIR" && zip -qr /tmp/sookar-full-release.zip .)
+          unzip -Z1 /tmp/sookar-full-release.zip > /tmp/sookar-full-release-files.txt
+          grep -q "^database/migrations/168_one_time_human_check_challenges.sql$" /tmp/sookar-full-release-files.txt
+          grep -q "^RELEASE-MANIFEST.txt$" /tmp/sookar-full-release-files.txt
+          sha256sum /tmp/sookar-full-release.zip | tee /tmp/sookar-full-release.zip.sha256
+
       - name: Upload reviewable build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -250,8 +350,10 @@ jobs:
           path: |
             /tmp/negar-platform.tar.gz
             /tmp/negar-platform.tar.gz.sha256
+            /tmp/sookar-full-release.zip
+            /tmp/sookar-full-release.zip.sha256
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
 
       - name: Prepare SSH
         if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[deploy-sookar]') || contains(github.event.head_commit.message, '[inspect-vamcity]'))) }}

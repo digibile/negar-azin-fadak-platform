@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import {existsSync,readdirSync,readFileSync} from "node:fs";
+import {join} from "node:path";
+
+const root=process.cwd();
+const required=[
+ "package.json",
+ "pnpm-workspace.yaml",
+ "apps/web",
+ "apps/api",
+ "packages/ui",
+ "packages/shared",
+ "packages/config",
+ "database/migrations",
+ "database/seeds",
+ "scripts",
+ "docs/architecture/BOOK-2026.md",
+ ".github/workflows/deploy-sookar-main.yml",
+ ".github/CODEOWNERS"
+];
+for(const item of required) assert.ok(existsSync(join(root,item)),`Missing canonical project path: ${item}`);
+
+const workflows=readdirSync(join(root,".github/workflows")).filter(name=>/\.ya?ml$/i.test(name));
+assert.deepEqual(workflows,["deploy-sookar-main.yml"],"Exactly one canonical GitHub Actions workflow must exist");
+
+const architectureFiles=readdirSync(join(root,"docs/architecture")).filter(name=>/\.(md|mdx)$/i.test(name));
+assert.deepEqual(architectureFiles,["BOOK-2026.md"],"Architecture decisions must live in the single canonical book");
+
+const readme=readFileSync(join(root,"README.md"),"utf8");
+const book=readFileSync(join(root,"docs/architecture/BOOK-2026.md"),"utf8");
+const workflow=readFileSync(join(root,".github/workflows/deploy-sookar-main.yml"),"utf8");
+assert.ok(readme.includes("docs/architecture/BOOK-2026.md"),"README must point to the canonical architecture book");
+assert.ok(book.includes("`digibile/negar-azin-fadak-platform`"),"Architecture book must name the canonical source repository");
+assert.ok(book.includes("`/home/sookar/domains/sookar.ir/negar-platform`"),"Architecture book must name the canonical production root");
+assert.ok(workflow.includes("BASE=/home/sookar/domains/sookar.ir/negar-platform"),"Deployment workflow must target the canonical production root");
+assert.ok(book.includes("قانون توسعه بدون کپی و قبرستان"),"Architecture book must define the no-duplicate development policy");
+assert.ok(book.includes("فقط یک مالک داده"),"Architecture book must enforce one data owner per capability");
+console.log("CANONICAL_PROJECT_STRUCTURE_OK");
