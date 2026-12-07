@@ -50,19 +50,31 @@ export async function resolveTenant(req:any,user:{id:string;role:string}):Promis
   return resolveTenantWithQuery(req,user,query);
 }
 
-export async function resolvePublicTenant(req:any,requestedCode?:string):Promise<TenantContext|null>{
+export async function resolvePublicTenantWithQuery(
+  req:any,
+  requestedCode:string|undefined,
+  runQuery:TenantQuery
+):Promise<TenantContext|null>{
   const currentHost=host(req);
   if(currentHost){
-    const byDomain=await query("select t.id,t.name,t.code from seller_domains d join tenants t on t.id=d.tenant_id where d.hostname=$1 and d.verification_status='verified' and t.status='active' limit 1",[currentHost]);
+    const byDomain=await runQuery(
+      "select t.id,t.name,t.code from seller_domains d join tenants t on t.id=d.tenant_id where d.hostname=$1 and d.verification_status='verified' and t.status='active' limit 1",
+      [currentHost]
+    );
     if(byDomain.rowCount) return byDomain.rows[0];
+
+    // A tenant code is not proof that an arbitrary or unverified hostname
+    // is allowed to expose that tenant's public storefront.
+    if(!isPlatformHost(currentHost)) return null;
   }
+
   const code=(requestedCode||"").trim();
-  // The canonical Sookar storefront is the platform home, not a seller custom domain.
-  // Resolve its default active tenant when no verified seller-domain mapping exists.
-  const isSookarPlatformHost=currentHost==="sookar.ir"||currentHost==="www.sookar.ir";
-  if(currentHost && !code && !isSookarPlatformHost) return null;
   const r=code
-    ?await query("select id,name,code from tenants where code=$1 and status='active'",[code])
-    :await query("select id,name,code from tenants where status='active' order by created_at limit 1");
+    ?await runQuery("select id,name,code from tenants where code=$1 and status='active'",[code])
+    :await runQuery("select id,name,code from tenants where status='active' order by created_at limit 1");
   return r.rowCount?r.rows[0]:null;
+}
+
+export async function resolvePublicTenant(req:any,requestedCode?:string):Promise<TenantContext|null>{
+  return resolvePublicTenantWithQuery(req,requestedCode,query);
 }
