@@ -65,7 +65,7 @@ const headers=(githubToken:string)=>({
 });
 
 async function github(path:string,init:RequestInit={},githubToken:string=""){
-  const r=await fetch(apiBase+path,{...init,headers:{...headers(githubToken),...(init.headers||{})}});
+  const r=await fetch(apiBase+path,{...init,headers:{...headers(githubToken),...(init.body?{"Content-Type":"application/json"}:{}),...(init.headers||{})}});
   const body=await r.text();
   let data:any={};try{data=body?JSON.parse(body):{};}catch{data={raw:body};}
   if(!r.ok){
