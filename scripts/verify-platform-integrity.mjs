@@ -18,6 +18,7 @@ const organization=fs.readFileSync(path.join(root,"apps/api/src/domain-organizat
 const commandPage=fs.readFileSync(path.join(root,"apps/web/app/command-center/page.tsx"),"utf8");
 const sidebar=fs.readFileSync(path.join(root,"apps/web/app/admin/AdminSidebar.tsx"),"utf8");
 const modulePage=fs.readFileSync(path.join(root,"apps/web/app/modules/page.tsx"),"utf8");
+const logistics=fs.readFileSync(path.join(root,"apps/api/src/logistics.ts"),"utf8");
 
 
 if(!server.includes('app.use("/api/content",tenantContentRouter)'))throw new Error("Tenant-scoped content router is not mounted");
@@ -102,6 +103,7 @@ if(!routeRegistryBlock||!operationalCodesBlock||!landingCodesBlock)throw new Err
 if(modulePage.includes("WORKSPACE_REGISTRY")||modulePage.includes("CANONICAL_LANDING_CODES")||modulePage.includes("CANONICAL_WORKSPACES")||modulePage.includes("GENERIC_OPERATIONAL_WORKSPACES")||modulePage.includes("const canonicalCodes"))throw new Error("Duplicate module dispatcher registries must be removed");
 if(operationalCodesBlock[1].includes("\"48-shipping-delivery\"")||!routeRegistryBlock[1].includes("\"48-shipping-delivery\": () => <LogisticsWorkspace />"))throw new Error("Shipping and delivery must use the existing logistics workspace, not the generic record placeholder");
 if(operationalCodesBlock[1].includes("\"49-reconciliation\"")||!routeRegistryBlock[1].includes("\"49-reconciliation\": () => <AccountingFinanceWorkspace />")||!panelReconciliationRoute.includes("/modules/?code=49-reconciliation&tab=reconciliation"))throw new Error("Reconciliation must use the existing accounting reconciliation workspace, not the generic record placeholder");
+if(!logistics.includes("modules:48-shipping-delivery:")||!logistics.includes("canLogistics")||!logistics.includes('requireLogisticsPermission("write")'))throw new Error("Shipping API must honor canonical module permissions as well as legacy logistics permissions");
 const declaredCodes=new Set([
  ...[...routeRegistryBlock[1].matchAll(/^\s*"([^"]+)"\s*:/gm)].map(match=>match[1]).filter(code=>!code.startsWith("panel:")),
  ...[operationalCodesBlock[1],landingCodesBlock[1]].flatMap(part=>[...part.matchAll(/"([^"]+)"/g)].map(match=>match[1])),
