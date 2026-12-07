@@ -63,6 +63,7 @@ const forbidden=new RegExp("(^|[^A-Za-z])"+String.fromCharCode(69,82,80)+"([^A-Z
 for(const file of [migration,storage,runtime,stage1927,stage2835,stage3645,server,command,commerce,communication,organization,operationsPage,commandPage,sidebar])if(forbidden.test(file))throw new Error("Forbidden terminology detected");
 const panelNavigationMigration=fs.readFileSync(path.join(root,"database/migrations/168_canonical_panel_navigation_items.sql"),"utf8");
 const panelNavigationEnhancement=fs.readFileSync(path.join(root,"database/migrations/169_complete_central_panel_navigation_tabs.sql"),"utf8");
+const panelRolePermissions=fs.readFileSync(path.join(root,"database/migrations/170_complete_canonical_menu_role_permissions.sql"),"utf8");
 const panelNavigationTest=fs.readFileSync(path.join(root,"apps/api/src/operational-menu-integrity.test.ts"),"utf8");
 const adminDashboard=fs.readFileSync(path.join(root,"apps/web/app/admin/page.tsx"),"utf8");
 const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
@@ -82,6 +83,7 @@ for(const entry of panelSeedEntries){
 for(const key of canonicalPanelKeys)if(!panelChildCounts.get(key))throw new Error("Canonical panel has no persisted database navigation children: "+key);
 if(!panelNavigationMigration.includes("select id,'admin',true,sort_order,false"))throw new Error("Operational module placeholders must be hidden from the admin menu after their functional links are persisted");
 if(!panelNavigationEnhancement.includes("smart-calendar-5")||!panelNavigationEnhancement.includes("business-rules-5")||!panelNavigationEnhancement.includes("sla-4"))throw new Error("Calendar, business-rule and SLA menu entries must target distinct implemented tabs");
+for(const permission of ["modules:domain-management:read","modules:acceptors:read","modules:sellers:read","modules:payments-settlement:read","modules:page-builder:read","modules:frontend-management:read","modules:communications:read","modules:documents-governance:read"])if(!panelRolePermissions.includes(permission))throw new Error("Canonical submenu role permission migration is missing: "+permission);
 if(!panelNavigationTest.includes("148 functional child routes")||!panelNavigationTest.includes("30 operational module records"))throw new Error("Database menu integration test must validate all canonical children and duplicate visibility");
 if(!dynamicMenu.includes('router.get("/api/dashboard/menu-tree"')||!dynamicMenu.includes("from menu_items")||!dynamicMenu.includes("CANONICAL_ROOT_KEYS"))throw new Error("Canonical menu API must build the navigation tree from database records");
 if(!sidebar.includes('/api/dashboard/menu-tree?panel=admin')||sidebar.includes("MASTER_MENU")||!sidebar.includes("function flattenTitles(nodes:MenuNode[])"))throw new Error("Admin sidebar must render and search the recursive database menu without a local menu definition");
