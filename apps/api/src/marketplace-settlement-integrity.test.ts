@@ -4,6 +4,7 @@ import fs from "node:fs";
 
 const marketplaceSource=fs.readFileSync(new URL("./domain-marketplace.ts",import.meta.url),"utf8");
 const settlementSource=fs.readFileSync(new URL("./domain-settlement.ts",import.meta.url),"utf8");
+const checkoutSource=fs.readFileSync(new URL("./domain-checkout.ts",import.meta.url),"utf8");
 
 test("seller settlement list has one canonical finance-aware route",()=>{
  assert.ok(!marketplaceSource.includes('domainMarketplaceRouter.get("/api/marketplace/settlements"'));
@@ -65,4 +66,20 @@ test("credit marketplace payment verification posts to receivables, not cash",()
  assert.ok(checkoutSource.includes('payment.method==="credit"||payment.provider_code==="credit_facility"'));
  assert.ok(checkoutSource.includes('{accountCode:"1201",accountName:"مطالبات اعتباری مشتریان",accountType:"asset",debit:Number(payment.amount)}'));
  assert.ok(checkoutSource.includes('{accountCode:"1101",accountName:"حساب پرداخت‌های پلتفرم",accountType:"asset",debit:Number(payment.amount)}'));
+});
+
+
+test("refund before seller payout updates or cancels the approved accounting payable",()=>{
+ assert.ok(checkoutSource.includes("ss.payable_id"));
+ assert.ok(checkoutSource.includes("update accounting_receivable_payables set original_amount=$1"));
+ assert.ok(checkoutSource.includes("set status='cancelled',updated_at=now() where id=$1 and tenant_id=$2 and settled_amount=0"));
+ assert.ok(checkoutSource.includes("payableAdjustment"));
+});
+
+test("refund refuses partially paid aggregate settlements until order allocation is reconciled",()=>{
+ const guard=checkoutSource.indexOf('linked.status==="partially_paid"');
+ const provider=checkoutSource.indexOf("provider.refundPayment",guard);
+ assert.ok(guard>=0);
+ assert.ok(provider>guard);
+ assert.ok(checkoutSource.includes("ابتدا تخصیص پرداخت‌های آن تسویه را تعیین تکلیف کنید"));
 });
