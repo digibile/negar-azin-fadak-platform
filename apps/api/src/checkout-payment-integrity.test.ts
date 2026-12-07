@@ -56,3 +56,16 @@ test("refund ledger amount must match the captured order payment",()=>{
  assert.ok(checkoutSource.includes('Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005'));
  assert.ok(checkoutSource.includes("مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست"));
 });
+
+
+test("refund amount consistency is checked before any external refund request",()=>{
+ const refundStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/refund"');
+ const cancelStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/cancel"',refundStart);
+ const refundRoute=checkoutSource.slice(refundStart,cancelStart);
+ const amountGuard=refundRoute.indexOf('Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005');
+ const providerCall=refundRoute.indexOf("provider.refundPayment");
+ const creditRestore=refundRoute.indexOf("available_amount=available_amount+$1");
+ assert.ok(amountGuard>=0);
+ assert.ok(providerCall>amountGuard);
+ assert.ok(creditRestore>amountGuard);
+});
