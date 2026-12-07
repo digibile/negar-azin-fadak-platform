@@ -22,13 +22,24 @@ final class Identity {
    $admin=self::admin($u);
    $q=$db->prepare($admin?'SELECT id,email,national_id,full_name,role,status,created_at FROM users ORDER BY created_at DESC LIMIT 500':'SELECT id,email,full_name,role,status,created_at FROM users WHERE id=?');
    $q->execute($admin?[]:[$u['id']]);$users=$q->fetchAll();
-   $roles=$db->query('SELECT r.role_key,r.title,r.description,r.is_system,r.is_active,COUNT(u.id) user_count FROM identity_roles r LEFT JOIN users u ON u.role=r.role_key GROUP BY r.role_key ORDER BY r.title')->fetchAll();
-   $permissions=$db->query('SELECT permission_key,title,module_key,action,description,is_active FROM identity_permissions ORDER BY module_key,permission_key')->fetchAll();
-   $grants=$db->query('SELECT role_key,permission_key FROM identity_role_permissions WHERE granted=1 ORDER BY role_key,permission_key')->fetchAll();
+   if($admin){
+    $roles=$db->query('SELECT r.role_key,r.title,r.description,r.is_system,r.is_active,COUNT(u.id) user_count FROM identity_roles r LEFT JOIN users u ON u.role=r.role_key GROUP BY r.role_key ORDER BY r.title')->fetchAll();
+    $permissions=$db->query('SELECT permission_key,title,module_key,action,description,is_active FROM identity_permissions ORDER BY module_key,permission_key')->fetchAll();
+    $grants=$db->query('SELECT role_key,permission_key FROM identity_role_permissions WHERE granted=1 ORDER BY role_key,permission_key')->fetchAll();
+   }else{
+    $q=$db->prepare('SELECT role_key,title,description,is_system,is_active,1 user_count FROM identity_roles WHERE role_key=? LIMIT 1');$q->execute([$u['role']]);$roles=$q->fetchAll();
+    $q=$db->prepare('SELECT p.permission_key,p.title,p.module_key,p.action,p.description,p.is_active FROM identity_permissions p JOIN identity_role_permissions rp ON rp.permission_key=p.permission_key AND rp.role_key=? AND rp.granted=1 WHERE p.is_active=1 ORDER BY p.module_key,p.permission_key');$q->execute([$u['role']]);$permissions=$q->fetchAll();
+    $q=$db->prepare('SELECT role_key,permission_key FROM identity_role_permissions WHERE role_key=? AND granted=1 ORDER BY permission_key');$q->execute([$u['role']]);$grants=$q->fetchAll();
+   }
    $q=$db->prepare($admin?'SELECT id,user_id,tenant_id,ip_address,user_agent,started_at,last_seen_at,expires_at,revoked_at FROM security_sessions ORDER BY last_seen_at DESC LIMIT 200':'SELECT id,user_id,tenant_id,ip_address,user_agent,started_at,last_seen_at,expires_at,revoked_at FROM security_sessions WHERE user_id=? ORDER BY last_seen_at DESC LIMIT 100');
    $q->execute($admin?[]:[$u['id']]);$sessions=$q->fetchAll();
-   $groups=$db->query('SELECT g.id,g.group_key,g.title,g.description,g.is_active,COUNT(gm.user_id) member_count FROM identity_groups g LEFT JOIN identity_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.title')->fetchAll();
-   $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
+   if($admin){
+    $groups=$db->query('SELECT g.id,g.group_key,g.title,g.description,g.is_active,COUNT(gm.user_id) member_count FROM identity_groups g LEFT JOIN identity_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.title')->fetchAll();
+    $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
+   }else{
+    $q=$db->prepare('SELECT g.id,g.group_key,g.title,g.description,g.is_active,1 member_count FROM identity_groups g JOIN identity_group_members gm ON gm.group_id=g.id WHERE gm.user_id=? ORDER BY g.title');$q->execute([$u['id']]);$groups=$q->fetchAll();
+    $q=$db->prepare('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.user_id=? ORDER BY gm.group_id');$q->execute([$u['id']]);$members=$q->fetchAll();
+   }
    $loginSql=$admin?'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events ORDER BY occurred_at DESC LIMIT 100':'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events WHERE user_id=? ORDER BY occurred_at DESC LIMIT 100';
    $loginQ=$db->prepare($loginSql);$loginQ->execute($admin?[]:[$u['id']]);$logins=$loginQ->fetchAll();
    $auditSql=$admin?'SELECT id,actor_user_id,tenant_id,action,entity_type,entity_id,metadata,ip_address,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200':'SELECT id,actor_user_id,tenant_id,action,entity_type,entity_id,metadata,ip_address,created_at FROM audit_events WHERE actor_user_id=? ORDER BY created_at DESC LIMIT 100';
