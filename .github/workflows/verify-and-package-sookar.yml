@@ -1,0 +1,102 @@
+name: Verify and package Sookar full release
+
+on:
+  push:
+    branches:
+      - fix/sookar-db-backed-human-check-2026-12-08
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: API tests
+        run: pnpm --filter @naf/api test
+
+      - name: API build
+        run: pnpm --filter @naf/api build
+
+      - name: Web typecheck
+        run: pnpm --filter @naf/web lint
+
+      - name: Web production build
+        env:
+          API_INTERNAL_URL: http://127.0.0.1:4000
+        run: pnpm --filter @naf/web build
+
+      - name: Platform integrity checks
+        run: pnpm verify:platform
+
+      - name: Assemble full Linux release ZIP
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if git ls-files | grep -E '(^|/)\\.env($|\\.)' | grep -vE '(^|/)\\.env\\.example$'; then
+            echo "Refusing to package tracked environment or secret files."
+            exit 1
+          fi
+
+          mkdir -p dist/package
+          git archive HEAD | tar -x -C dist/package
+
+          mkdir -p dist/package/apps/api/dist dist/package/apps/web/.next
+          cp -a apps/api/dist/. dist/package/apps/api/dist/
+          cp -a apps/web/.next/. dist/package/apps/web/.next/
+          rm -rf dist/package/apps/web/.next/cache
+
+          STANDALONE_SERVER="$(find dist/package/apps/web/.next/standalone -type f -path '*/apps/web/server.js' -print -quit)"
+          if [[ -z "$STANDALONE_SERVER" ]]; then
+            echo "Next.js standalone server output is missing."
+            exit 1
+          fi
+          STANDALONE_APP_DIR="$(dirname "$STANDALONE_SERVER")"
+          mkdir -p "$STANDALONE_APP_DIR/.next/static"
+          if [[ -d dist/package/apps/web/.next/static ]]; then
+            cp -a dist/package/apps/web/.next/static/. "$STANDALONE_APP_DIR/.next/static/"
+          fi
+          if [[ -d dist/package/apps/web/public ]]; then
+            mkdir -p "$STANDALONE_APP_DIR/public"
+            cp -a dist/package/apps/web/public/. "$STANDALONE_APP_DIR/public/"
+          fi
+
+          cat > dist/package/RELEASE-MANIFEST.txt <<EOF
+          release_id=${GITHUB_SHA}
+          commit_sha=${GITHUB_SHA}
+          repository=digibile/negar-azin-fadak-platform
+          database_migrations=database/migrations
+          EOF
+          cp install.sh dist/package/install.sh
+          chmod +x dist/package/install.sh
+          (cd dist/package && zip -qr ../sookar-full-release.zip .)
+
+      - name: Upload full release package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-full-release-${{ github.sha }}
+          path: dist/sookar-full-release.zip
+          if-no-files-found: error
+          retention-days: 14

@@ -76,7 +76,7 @@ app.use(cors({origin:(origin,callback)=>{if(!origin||allowedOrigins.includes(ori
 app.use(express.json({limit:"12mb",verify:(req,_,buf)=>{(req as any).rawBody=Buffer.from(buf)}}));
 app.use(express.urlencoded({extended:false,limit:"2mb"}));
 app.use("/api/public/media",express.static(process.env.MEDIA_ROOT||"/app/media",{dotfiles:"deny",index:false,immutable:true,maxAge:"365d",setHeaders:(res)=>res.setHeader("X-Content-Type-Options","nosniff")}));
-app.use((req,res,next)=>{if(["GET","HEAD","OPTIONS"].includes(req.method)||(req.path==="/api/auth/login"||req.path==="/api/auth/register")||(req.method==="POST"&&/^\/api\/payment-gateways\/[^/]+\/webhook$/.test(req.path)))return next();return requireCsrf(req,res,next);});
+app.use((req,res,next)=>{const preAuthPaths=new Set(["/api/auth/login","/api/auth/register","/api/auth/otp/request","/api/auth/otp/verify"]);if(["GET","HEAD","OPTIONS"].includes(req.method)||preAuthPaths.has(req.path)||(req.method==="POST"&&/^\/api\/payment-gateways\/[^/]+\/webhook$/.test(req.path)))return next();return requireCsrf(req,res,next);});
 
 app.get("/health",asyncHandler(async(_req,res)=>{await query("select 1");res.json({status:"ok",database:"ok"});}));
 
@@ -161,11 +161,11 @@ app.use(lendtechContractRouter);
 app.use(enterpriseInteractionRouter);
 app.use(commerceIntelligenceRouter);
 
-app.get("/api/auth/human-check",(_req,res)=>res.json(issueHumanCheck()));
+app.get("/api/auth/human-check",asyncHandler(async(_req,res)=>{res.setHeader("Cache-Control","no-store, max-age=0");res.json(await issueHumanCheck());}));
 app.post("/api/auth/otp/request",asyncHandler(async(req,res)=>{
  const phone=normalizeIranMobile(req.body?.phone);
  if(!phone)return res.status(400).json({error:"شماره موبایل معتبر نیست"});
- if(!verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||"")))return res.status(400).json({error:"کد امنیتی نادرست یا منقضی شده است"});
+ if(!(await verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||""))))return res.status(400).json({error:"کد امنیتی نادرست یا منقضی شده است"});
  if((process.env.OTP_PEPPER||"").length<24||(process.env.KAVENEGAR_API_KEY||"").trim()==="")return res.status(503).json({error:"سرویس ورود پیامکی هنوز پیکربندی نشده است"});
  const ip=req.ip||"127.0.0.1";
  const rate=await query("select count(*) filter(where phone=$1)::int as phone_count,count(*) filter(where requested_ip=$2::inet)::int as ip_count from otp_challenges where created_at>now()-interval '1 hour'",[phone,ip]);
@@ -233,7 +233,7 @@ app.post("/api/auth/login",asyncHandler(async(req,res)=>{
  if(method==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier))return res.status(400).json({error:"آدرس ایمیل معتبر نیست"});
  if(method==="mobile"&&!/^[0-9]{8,15}$/.test(identifier.replace(/^\+/,"")))return res.status(400).json({error:"شماره موبایل معتبر نیست"});
  if(method==="nationalId"&&!isValidIranianNationalCode(identifier))return res.status(400).json({error:"کد ملی معتبر نیست"});
- if(!verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||"")))return res.status(400).json({error:"تأیید انسانی نامعتبر یا منقضی شده است"});
+ if(!(await verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||""))))return res.status(400).json({error:"تأیید انسانی نامعتبر یا منقضی شده است"});
  const r=method==="mobile"
   ?await query("select id,email,password_hash,full_name,role from users where status='active' and exists (select 1 from user_contact_methods c where c.user_id=users.id and c.channel='sms' and c.status='active' and c.verified_at is not null and regexp_replace(translate(c.value,'۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩','01234567890123456789'),'[^0-9]','','g')=$1) limit 2",[identifier])
   :method==="nationalId"
@@ -256,7 +256,7 @@ app.post("/api/auth/register",asyncHandler(async(req,res)=>{
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>320)return res.status(400).json({error:"آدرس ایمیل معتبر نیست"});
  if(fullName.length<2||fullName.length>200)return res.status(400).json({error:"نام و نام خانوادگی را کامل وارد کنید"});
  if(password.length<8||password.length>200)return res.status(400).json({error:"رمز عبور باید حداقل ۸ و حداکثر ۲۰۰ نویسه باشد"});
- if(!verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||"")))return res.status(400).json({error:"تأیید انسانی نامعتبر یا منقضی شده است"});
+ if(!(await verifyHumanCheck(String(req.body?.humanCheck||""),String(req.body?.humanAnswer||""))))return res.status(400).json({error:"تأیید انسانی نامعتبر یا منقضی شده است"});
  const passwordHash=await hashPassword(password);
  const created=await query("insert into users(email,password_hash,full_name,role,status) values($1,$2,$3,'viewer','active') on conflict (email) do nothing returning id,email,full_name,role",[email,passwordHash,fullName]);
  if(!created.rowCount)return res.status(409).json({error:"با این ایمیل قبلاً حساب ساخته شده است؛ وارد شوید"});
