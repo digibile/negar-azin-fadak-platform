@@ -7,6 +7,7 @@ use Sookar\Http\Response;
 
 final class Otp
 {
+    private static function uuid(): string { $b=random_bytes(16);$b[6]=chr((ord($b[6])&0x0f)|0x40);$b[8]=chr((ord($b[8])&0x3f)|0x80);return vsprintf('%s%s-%s-%s-%s-%s%s%s',str_split(bin2hex($b),4)); }
     private static function digits(string $value): string {
         return strtr($value, ['۰'=>'0','۱'=>'1','۲'=>'2','۳'=>'3','۴'=>'4','۵'=>'5','۶'=>'6','۷'=>'7','۸'=>'8','۹'=>'9','٠'=>'0','١'=>'1','٢'=>'2','٣'=>'3','٤'=>'4','٥'=>'5','٦'=>'6','٧'=>'7','٨'=>'8','٩'=>'9']);
     }
@@ -71,15 +72,15 @@ final class Otp
             $q->execute($variants);$users=$q->fetchAll();
             if(count($users)!==1){
                 $dummy=self::digest($phone,str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT));
-                $db->prepare("INSERT INTO otp_challenges(phone,purpose,code_hash,requested_ip,send_status,send_info,expires_at,resend_at,consumed_at) VALUES(?,'login',?,?,'failed','account_not_eligible',UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP())")->execute([$phone,$dummy,$ip]);
+                $db->prepare("INSERT INTO otp_challenges(id,phone,purpose,code_hash,requested_ip,send_status,send_info,expires_at,resend_at,consumed_at) VALUES(?,?,'login',?,?,'failed','account_not_eligible',UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP())")->execute([self::uuid(),$phone,$dummy,$ip]);
                 Response::json(['message'=>'اگر شماره متعلق به حساب فعال و تأییدشده باشد، کد ورود ارسال می‌شود'],202);
             }
             $code=str_pad((string)random_int(0,999999),6,'0',STR_PAD_LEFT);$digest=self::digest($phone,$code);
             $db->beginTransaction();
             try{
                 $db->prepare("UPDATE otp_challenges SET consumed_at=UTC_TIMESTAMP() WHERE phone=? AND purpose='login' AND consumed_at IS NULL")->execute([$phone]);
-                $db->prepare("INSERT INTO otp_challenges(phone,purpose,code_hash,requested_ip,expires_at,resend_at) VALUES(?,'login',?,?,UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP()+INTERVAL 120 SECOND)")->execute([$phone,$digest,$ip]);
-                $challengeId=(string)$db->lastInsertId();
+                $challengeId=self::uuid();
+                $db->prepare("INSERT INTO otp_challenges(id,phone,purpose,code_hash,requested_ip,expires_at,resend_at) VALUES(?,?,'login',?,?,UTC_TIMESTAMP()+INTERVAL 120 SECOND,UTC_TIMESTAMP()+INTERVAL 120 SECOND)")->execute([$challengeId,$phone,$digest,$ip]);
                 $db->commit();
             }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
             $sent=self::send($phone,$code);
@@ -91,7 +92,7 @@ final class Otp
             $body=$request->json();$phone=self::normalizePhone((string)($body['phone']??''));$code=preg_replace('/\D+/','',self::digits((string)($body['code']??'')))??'';
             if($phone===''||!preg_match('/^[0-9]{6}$/D',$code))Response::json(['error'=>'شماره موبایل یا کد شش‌رقمی معتبر نیست'],400);
             $db=Database::connection();$ip=self::ip($request);
-            $db->prepare('INSERT INTO otp_verification_attempts(requested_ip,phone) VALUES(?,?)')->execute([$ip,$phone]);
+            $db->prepare('INSERT INTO otp_verification_attempts(id,requested_ip,phone) VALUES(?,?,?)')->execute([self::uuid(),$ip,$phone]);
             $q=$db->prepare("SELECT COUNT(*) FROM otp_verification_attempts WHERE requested_ip=? AND attempted_at>UTC_TIMESTAMP()-INTERVAL 15 MINUTE");$q->execute([$ip]);
             if((int)$q->fetchColumn()>40)Response::json(['error'=>'تلاش‌های زیاد از این شبکه؛ کمی بعد دوباره امتحان کنید'],429);
             $user=null;$db->beginTransaction();
