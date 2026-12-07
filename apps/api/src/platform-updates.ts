@@ -8,7 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
 import {query} from "./db.js";
-import {requireAuth,requirePermission} from "./auth.js";
+import {requireAuth,requirePermission,verifyPassword} from "./auth.js";
 import {asyncHandler} from "./http.js";
 
 export const platformUpdatesRouter=Router();
@@ -274,8 +274,6 @@ function unzipBuffer(args:string[],maxBuffer=8*1024*1024):Buffer{
   return execFileSync("unzip",args,{encoding:null,maxBuffer,stdio:["ignore","pipe","pipe"]}) as Buffer;
 }
 function inspectUpdatePackage(zipPath:string){
-  try{execFileSync("unzip",["-t",zipPath],{stdio:"ignore",maxBuffer:8*1024*1024});}
-  catch{throw Object.assign(new Error("ساختار ZIP یا CRC فایل معتبر نیست"),{status:400});}
   let entries:string[];
   try{entries=unzipBuffer(["-Z1",zipPath],8*1024*1024).toString("utf8").split(/\r?\n/).filter(Boolean);}
   catch{throw Object.assign(new Error("فهرست فایل‌های ZIP قابل خواندن نیست"),{status:400});}
@@ -284,9 +282,9 @@ function inspectUpdatePackage(zipPath:string){
   let manifest:any;
   try{manifest=JSON.parse(unzipBuffer(["-p",zipPath,"manifest.json"],2*1024*1024).toString("utf8"));}
   catch{throw Object.assign(new Error("manifest.json وجود ندارد یا معتبر نیست"),{status:400});}
-  if(manifest.format_version!==1||manifest.name!=="negar-azin-fadak-platform")throw Object.assign(new Error("قالب یا نام محصول بسته با این سامانه سازگار نیست"),{status:400});
-  if(!/^\\d+\\.\\d+\\.\\d+$/.test(String(manifest.version||"")))throw Object.assign(new Error("شماره نسخه باید از قالب سه‌بخشی مانند 1.0.1 پیروی کند"),{status:400});
-  if(!/^[a-f0-9]{40}$/i.test(String(manifest.source_commit||""))||!/^[a-f0-9]{40}$/i.test(String(manifest.base_commit||""))||manifest.source_ref!=="main")throw Object.assign(new Error("شناسه نسخه مبدأ، نسخه پایه یا شاخه انتشار معتبر نیست"),{status:400});
+  if(manifest.format_version!==1||manifest.name!=="negar-azin-fadak-platform"||manifest.source_ref!=="main")throw Object.assign(new Error("قالب، نام محصول یا شاخه منبع بسته معتبر نیست"),{status:400});
+  if(!/^\d+\.\d+\.\d+$/.test(String(manifest.version||"")))throw Object.assign(new Error("شماره نسخه باید از قالب سه‌بخشی مانند 1.0.1 پیروی کند"),{status:400});
+  if(!/^[a-f0-9]{40}$/i.test(String(manifest.source_commit||""))||!/^[a-f0-9]{40}$/i.test(String(manifest.base_commit||"")))throw Object.assign(new Error("شناسه نسخه مبدأ یا نسخه پایه معتبر نیست"),{status:400});
   const files=manifest.files,fileSizes=manifest.file_sizes;
   if(!files||typeof files!=="object"||Array.isArray(files)||!fileSizes||typeof fileSizes!=="object"||Array.isArray(fileSizes))throw Object.assign(new Error("فهرست فایل‌ها یا اندازه فایل‌ها در manifest موجود نیست"),{status:400});
   const names=Object.keys(files).sort();
@@ -303,6 +301,22 @@ function inspectUpdatePackage(zipPath:string){
   if(notes.length>30||notes.some((x:any)=>typeof x!=="string"||x.length>1000))throw Object.assign(new Error("یادداشت‌های انتشار معتبر نیستند"),{status:400});
   const expected=["manifest.json",...names.map(p=>"payload/"+p)].sort();
   if(entries.slice().sort().join("\n")!==expected.join("\n"))throw Object.assign(new Error("محتوای ZIP با فهرست manifest یکسان نیست"),{status:400});
+  const archiveListing=unzipBuffer(["-l",zipPath],8*1024*1024).toString("utf8");
+  const archiveSizes=new Map<string,number>();
+  for(const line of archiveListing.split(/\r?\n/)){
+    const match=line.match(/^\s*(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(.+)$/);
+    if(match)archiveSizes.set(match[2],Number(match[1]));
+  }
+  const manifestSize=archiveSizes.get("manifest.json");
+  if(archiveSizes.size!==expected.length||typeof manifestSize!=="number"||manifestSize>2*1024*1024)throw Object.assign(new Error("اندازه‌های ثبت‌شده در ساختار ZIP با manifest سازگار نیست"),{status:400});
+  let totalUnpacked=manifestSize;
+  for(const p of names){
+    if(archiveSizes.get("payload/"+p)!==fileSizes[p])throw Object.assign(new Error("اندازه فایل داخل ZIP با manifest یکسان نیست: "+p),{status:400});
+    totalUnpacked+=fileSizes[p];
+  }
+  if(totalUnpacked>1024*1024*1024)throw Object.assign(new Error("حجم بازشده بسته از سقف یک گیگابایت بیشتر است"),{status:400});
+  try{execFileSync("unzip",["-t",zipPath],{stdio:"ignore",maxBuffer:8*1024*1024});}
+  catch{throw Object.assign(new Error("ساختار ZIP یا CRC فایل معتبر نیست"),{status:400});}
   return {
     version:String(manifest.version),
     package_name:String(manifest.name),
@@ -342,13 +356,17 @@ function receiveUpdateZip(req:Request,res:Response,next:NextFunction){
     }
   })();
 }
+function requirePlatformAdmin(req:Request,res:Response,next:NextFunction){
+  if((req as any).user?.role!=="admin")return res.status(403).json({error:"فقط مدیرکل سامانه مجاز به بارگذاری یا نصب نسخه است"});
+  next();
+}
 function compareVersion(a:string,b:string){
   const aa=a.split(".").map(Number),bb=b.split(".").map(Number);
   for(let i=0;i<3;i++){if((aa[i]||0)>(bb[i]||0))return 1;if((aa[i]||0)<(bb[i]||0))return -1;}
   return 0;
 }
 
-platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePermission("platform:update"),receiveUpdateZip,asyncHandler(async(req,res)=>{
+platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePlatformAdmin,requirePermission("platform:update"),receiveUpdateZip,asyncHandler(async(req,res)=>{
   const upload=(req as any).updateZipUpload;
   if(!upload)return res.status(400).json({error:"فایل بسته دریافت نشد"});
   let finalPath="";
@@ -389,6 +407,8 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
         const run=(runs.workflow_runs||[]).filter((x:any)=>x.event==="workflow_dispatch"&&Date.parse(String(x.created_at||0))>=Date.parse(String(item.install_requested_at||item.uploaded_at))).sort((a:any,b:any)=>Date.parse(String(b.created_at||0))-Date.parse(String(a.created_at||0)))[0];
         if(run&&["failure","cancelled","timed_out"].includes(String(run.conclusion||""))){
           await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"اجرای ساخت یا استقرار در GitHub Actions ناموفق شد؛ گزارش اجرای مربوطه را بررسی کنید."]);
+        }else if(run?.conclusion==="success"){
+          await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"اجرای GitHub موفق گزارش شده اما SHA نسخه فعال روی سرور با بسته تطبیق ندارد."]);
         }
       }
     }catch{}
@@ -397,12 +417,16 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
   res.json({items:fresh.rows});
 }));
 
-platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requirePermission("platform:update"),asyncHandler(async(req,res)=>{
+platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requirePlatformAdmin,requirePermission("platform:update"),asyncHandler(async(req,res)=>{
   const id=String(req.params.id||"");
   if(!/^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:"شناسه بسته معتبر نیست"});
   const found=await query("select * from platform_update_packages where id=$1",[id]);
   if(!found.rowCount)return res.status(404).json({error:"بسته به‌روزرسانی پیدا نشد"});
   const pkg=found.rows[0];
+  const currentPassword=String(req.body?.currentPassword||"");
+  if(currentPassword.length<8)return res.status(400).json({error:"برای نصب نسخه، رمز عبور فعلی مدیر را وارد کنید"});
+  const passwordRow=await query("select password_hash from users where id=$1 and status='active'",[(req as any).user?.id]);
+  if(!passwordRow.rowCount||!(await verifyPassword(currentPassword,passwordRow.rows[0].password_hash)))return res.status(403).json({error:"تأیید رمز عبور مدیر ناموفق بود"});
   if(pkg.status==="applied")return res.status(409).json({error:"این نسخه قبلاً نصب شده است"});
   if(pkg.status==="installing")return res.status(409).json({error:"این نسخه در حال نصب است"});
   const githubToken=await token();
