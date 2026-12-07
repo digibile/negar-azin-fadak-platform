@@ -215,7 +215,7 @@ aiWorkshopRouter.post("/api/ai/assistant/chat",requireAuth,asyncHandler(async(re
    "select role,content from ai_assistant_messages where conversation_id=$1 order by created_at desc,id desc limit 15",
    [conversationId]
   );
-  history=previous.rows.reverse().map((row:any)=>({role:row.role==="assistant"?"assistant":"user",content:String(row.content||"")}));
+  history=previous.rows.reverse().map((row:any):AssistantMessage=>({role:row.role==="assistant"?"assistant":"user",content:String(row.content||"")}));
   await client.query("insert into ai_assistant_messages(conversation_id,role,content) values($1,'user',$2)",[conversationId,message]);
   await client.query("update ai_assistant_conversations set updated_at=now() where id=$1",[conversationId]);
   await client.query("commit");
