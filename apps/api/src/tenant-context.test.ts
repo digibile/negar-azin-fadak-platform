@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {resolveTenantWithQuery} from "./tenant-context.js";
+import {resolveTenantWithQuery,resolvePublicTenantWithQuery} from "./tenant-context.js";
 
 const tenantA={id:"tenant-a",name:"Tenant A",code:"tenant-a"};
 const tenantB={id:"tenant-b",name:"Tenant B",code:"tenant-b"};
@@ -125,5 +125,63 @@ test("unknown host cannot use an otherwise valid explicit tenant membership",asy
   stub.run
  );
  assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+
+test("public tenant code cannot expose a tenant through an unknown hostname",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
+  throw new Error("Untrusted host must be rejected before tenant-code lookup");
+ });
+ const resolved=await resolvePublicTenantWithQuery(
+  {hostname:"unregistered.example",headers:{}},
+  "tenant-a",
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+test("public tenant code cannot bypass an unverified seller hostname",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
+  throw new Error("Unverified seller hostname must not reach tenant-code lookup");
+ });
+ const resolved=await resolvePublicTenantWithQuery(
+  {hostname:"pending-store.example",headers:{}},
+  "tenant-a",
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+test("platform storefront may resolve an explicitly requested active tenant",async()=>{
+ const stub=queryStub((sql,params)=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
+  assert.deepEqual(params,["tenant-a"]);
+  return {rowCount:1,rows:[tenantA]};
+ });
+ const resolved=await resolvePublicTenantWithQuery(
+  {hostname:"sookar.ir",headers:{}},
+  "tenant-a",
+  stub.run
+ );
+ assert.deepEqual(resolved,tenantA);
+ assert.equal(stub.calls.length,2);
+});
+
+test("verified seller hostname remains authoritative for public tenant resolution",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[tenantA]};
+  throw new Error("Verified domain mapping must win without a tenant-code fallback");
+ });
+ const resolved=await resolvePublicTenantWithQuery(
+  {hostname:"store-a.example",headers:{}},
+  "tenant-b",
+  stub.run
+ );
+ assert.deepEqual(resolved,tenantA);
  assert.equal(stub.calls.length,1);
 });
