@@ -63,6 +63,8 @@ const forbidden=new RegExp("(^|[^A-Za-z])"+String.fromCharCode(69,82,80)+"([^A-Z
 for(const file of [migration,storage,runtime,stage1927,stage2835,stage3645,server,command,commerce,communication,organization,operationsPage,commandPage,sidebar])if(forbidden.test(file))throw new Error("Forbidden terminology detected");
 const panelNavigationMigration=fs.readFileSync(path.join(root,"database/migrations/168_canonical_panel_navigation_items.sql"),"utf8");
 const panelNavigationTest=fs.readFileSync(path.join(root,"apps/api/src/operational-menu-integrity.test.ts"),"utf8");
+const adminDashboard=fs.readFileSync(path.join(root,"apps/web/app/admin/page.tsx"),"utf8");
+const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
 const adminLayout=fs.readFileSync(path.join(root,"apps/web/app/admin/layout.tsx"),"utf8");
 const canonicalPanelKeys=["01-dashboard","02-organizations","03-users-access","04-customers-360","05-smart-calendar","06-business-rules","07-sla","08-accounting-finance","09-commerce-stores","10-domains","11-merchants","12-sellers","13-payments-settlement","14-form-builder","15-menu-builder","16-page-builder","17-frontend-management","18-notifications","19-documents-governance","20-system-settings"];
 const panelSeedEntries=[...panelNavigationMigration.matchAll(/\('([^']+)','([^']+)','([^']+)','([^']+)',(\d+),'([^']+)'\)/g)];
@@ -109,7 +111,6 @@ for(const entry of panelSeedEntries){
 if(!panelNavigationMigration.includes("'مرکز فرماندهی عملیاتی','/command-center'"))throw new Error("Panel 01 command center route must be persisted in the database menu");
 if(!sidebar.includes("normalize(item.child_items||[])")||!sidebar.includes("normalize(menuItems)"))throw new Error("Sidebar must recursively render the API-provided menu tree");
 
-const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
 const workflowDir=path.join(root,".github/workflows");
 const workflowFiles=fs.readdirSync(workflowDir).filter(name=>/\.ya?ml$/i.test(name));
 if(workflowFiles.length!==1||workflowFiles[0]!=="deploy-sookar-main.yml")throw new Error("Deployment workflow must have exactly one canonical entry point; found: "+workflowFiles.join(", "));
@@ -191,7 +192,6 @@ if(!productManagement.includes("/status")||!productManagement.includes("انتش
 if(!sellerManagement.includes("/status")||!sellerManagement.includes("فعال‌سازی فروشنده"))throw new Error("Seller management must provide explicit activation controls");
 if(!fs.existsSync(storeDirectory))throw new Error("Public store directory route is missing");
 if(!fs.readFileSync(storeDirectory,"utf8").includes("/api/public/marketplace"))throw new Error("Public store directory must use real public catalog data");
-const adminDashboard=fs.readFileSync(path.join(root,"apps/web/app/admin/page.tsx"),"utf8");
 if(!adminDashboard.includes('/api/dashboard/menu-tree?panel=admin')||adminDashboard.includes("MASTER_MENU")||adminDashboard.includes("const GROUPS=")||!adminDashboard.includes("canonical-panel-grid"))throw new Error("Management dashboard must use the database-driven canonical panel menu");
 
 
