@@ -45,6 +45,7 @@ test("verified custom domain resolves only for a member of that tenant",async()=
 
 test("explicit tenant header is checked against membership",async()=>{
  const stub=queryStub((sql,params)=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
   assert.deepEqual(params,["user-b","tenant-a"]);
   assert.match(sql,/join user_tenants/);
   return {rowCount:0,rows:[]};
@@ -92,6 +93,34 @@ test("unknown host cannot inherit a user's default tenant",async()=>{
  });
  const resolved=await resolveTenantWithQuery(
   {hostname:"unregistered.example",headers:{}},
+  {id:"user-b",role:"manager"},
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+test("verified seller domain cannot be overridden by another explicit tenant header",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:1,rows:[{...tenantA,verification_status:"verified"}]};
+  throw new Error("A mapped domain mismatch must be rejected before membership lookup");
+ });
+ const resolved=await resolveTenantWithQuery(
+  {hostname:"store-a.example",headers:{"x-tenant-id":"tenant-b"}},
+  {id:"user-b",role:"manager"},
+  stub.run
+ );
+ assert.equal(resolved,null);
+ assert.equal(stub.calls.length,1);
+});
+
+test("unknown host cannot use an otherwise valid explicit tenant membership",async()=>{
+ const stub=queryStub(sql=>{
+  if(sql.includes("from seller_domains"))return {rowCount:0,rows:[]};
+  throw new Error("Unknown host must be rejected before tenant selection");
+ });
+ const resolved=await resolveTenantWithQuery(
+  {hostname:"unregistered.example",headers:{"x-tenant-id":"tenant-b"}},
   {id:"user-b",role:"manager"},
   stub.run
  );
