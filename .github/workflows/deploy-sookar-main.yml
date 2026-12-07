@@ -47,8 +47,8 @@ on:
         type: string
 
 concurrency:
-  group: sookar-production-direct
-  cancel-in-progress: false
+  group: ${{ ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) && 'sookar-production-direct' || format('sookar-ci-{0}', github.event.pull_request.number || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
