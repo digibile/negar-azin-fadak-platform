@@ -465,7 +465,7 @@ platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requ
 // One-time, short-lived download endpoint used only by the dispatched GitHub workflow.
 platformUpdatesRouter.get("/api/platform/packages/:id/download",asyncHandler(async(req,res)=>{
   const id=String(req.params.id||"");
-  const supplied=String(req.headers.authorization||"").replace(/^Bearer\\s+/i,"");
+  const supplied=String(req.headers.authorization||"").replace(/^Bearer\s+/i,"");
   if(!/^[0-9a-f-]{36}$/i.test(id)||! /^[A-Za-z0-9_-]{40,80}$/.test(supplied))return res.status(401).json({error:"مجوز دریافت بسته معتبر نیست"});
   const digest=crypto.createHash("sha256").update(supplied).digest("hex");
   const claimed=await query("update platform_update_package_tokens set consumed_at=now() where package_id=$1 and token_hash=$2 and consumed_at is null and expires_at>now() returning id",[id,digest]);
