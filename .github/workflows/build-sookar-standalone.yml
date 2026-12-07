@@ -118,7 +118,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="0.1.0"
+          VERSION="$(cat deployments/standalone/VERSION)"
           SHORT_SHA="${GITHUB_SHA::12}"
           STAGE="$RUNNER_TEMP/sookar-node-postgres"
           mkdir -p "$STAGE"
@@ -150,20 +150,85 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  php-port-readiness:
-    name: Validate PHP/MySQL port scaffold (not a release)
+  php-foundation-tests:
+    name: Test PHP/MySQL installer foundation (not a full release)
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: sookar
+          MYSQL_USER: sookar
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-only-root-password"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
     steps:
       - uses: actions/checkout@v4
-      - name: Check PHP source and port gate
+      - name: Set up PHP 8.2 with MySQL driver
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_mysql
+          coverage: none
+      - name: Lint every PHP source file
+        shell: bash
         run: |
           set -euo pipefail
-          test -f docs/standalone/PHP_MYSQL_PORT_PLAN.md
-          test -f docs/standalone/PHP_API_PARITY_MATRIX.md
-          test -f docs/standalone/DUAL_DISTRIBUTION_ARCHITECTURE.md
-          php_count="$(find apps -type f -name '*.php' | wc -l)"
-          echo "PHP application files found: $php_count"
-          if [ "$php_count" -eq 0 ]; then
-            echo "PHP/MySQL package is intentionally NOT released: application port is not implemented."
-          fi
-          test -f deployments/standalone/php-mysql/README.md
+          find deployments/standalone/php-mysql -type f -name '*.php' -print0 | while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+      - name: Initialize MySQL schema and isolated test configuration
+        env:
+          DB_PASSWORD: ci-only-password
+        run: |
+          set -euo pipefail
+          mkdir -p deployments/standalone/php-mysql/var
+          mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar < deployments/standalone/php-mysql/database/install.sql
+          php -r '
+            $config = [
+              "app" => ["name"=>"Sookar", "version"=>"2.0.0", "secret"=>bin2hex(random_bytes(48)), "timezone"=>"UTC"],
+              "database" => ["host"=>"127.0.0.1", "port"=>3306, "name"=>"sookar", "user"=>"sookar", "password"=>getenv("DB_PASSWORD")]
+            ];
+            file_put_contents("deployments/standalone/php-mysql/var/config.php", "<?php return ".var_export($config, true).";");
+          '
+          chmod 600 deployments/standalone/php-mysql/var/config.php
+          php -r '
+            require "deployments/standalone/php-mysql/src/bootstrap.php";
+            $hash = password_hash("CI-only-password-123", PASSWORD_ARGON2ID);
+            $db = Sookar\Database\Database::connection();
+            $q = $db->prepare("INSERT INTO users(email,password_hash,full_name,role,status) VALUES(?,?,?,?,?)");
+            $q->execute(["ci-admin@example.invalid",$hash,"CI Admin","admin","active"]);
+          '
+      - name: Smoke test health, captcha, password login, session and logout
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deployments/standalone/php-mysql
+          php -S 127.0.0.1:8088 -t public public/index.php >/tmp/sookar-php-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8088/health >/tmp/health.json; then break; fi
+            sleep 1
+          done
+          grep -q '"status":"ok"' /tmp/health.json
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/captcha.json
+          TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); echo $d["challenge"];')"
+          ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          curl -fsS -c /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -d "{\"email\":\"ci-admin@example.invalid\",\"password\":\"CI-only-password-123\",\"humanCheck\":\"$TOKEN\",\"humanAnswer\":\"$ANSWER\"}" http://127.0.0.1:8088/api/auth/login >/tmp/login.json
+          CSRF="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["csrfToken"];')"
+          test -n "$CSRF"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/auth/me | grep -q 'ci-admin@example.invalid'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
+      - name: Validate installer and SQL package files
+        run: |
+          test -s deployments/standalone/php-mysql/install.php
+          test -s deployments/standalone/php-mysql/database/install.sql
+          grep -q "2.0.0" deployments/standalone/php-mysql/VERSION
+          test -s deployments/standalone/php-mysql/README.md
