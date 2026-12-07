@@ -62,13 +62,14 @@ if(!operationsPage.includes('const target=[')||!operationsPage.includes('مرک�
 const forbidden=new RegExp("(^|[^A-Za-z])"+String.fromCharCode(69,82,80)+"([^A-Za-z]|$)","i");
 for(const file of [migration,storage,runtime,stage1927,stage2835,stage3645,server,command,commerce,communication,organization,operationsPage,commandPage,sidebar])if(forbidden.test(file))throw new Error("Forbidden terminology detected");
 const panelNavigationMigration=fs.readFileSync(path.join(root,"database/migrations/168_canonical_panel_navigation_items.sql"),"utf8");
+const panelNavigationEnhancement=fs.readFileSync(path.join(root,"database/migrations/169_complete_central_panel_navigation_tabs.sql"),"utf8");
 const panelNavigationTest=fs.readFileSync(path.join(root,"apps/api/src/operational-menu-integrity.test.ts"),"utf8");
 const adminDashboard=fs.readFileSync(path.join(root,"apps/web/app/admin/page.tsx"),"utf8");
 const dynamicMenu=fs.readFileSync(path.join(root,"apps/api/src/dynamic-menu.ts"),"utf8");
 const adminLayout=fs.readFileSync(path.join(root,"apps/web/app/admin/layout.tsx"),"utf8");
 const canonicalPanelKeys=["01-dashboard","02-organizations","03-users-access","04-customers-360","05-smart-calendar","06-business-rules","07-sla","08-accounting-finance","09-commerce-stores","10-domains","11-merchants","12-sellers","13-payments-settlement","14-form-builder","15-menu-builder","16-page-builder","17-frontend-management","18-notifications","19-documents-governance","20-system-settings"];
-const panelSeedEntries=[...panelNavigationMigration.matchAll(/\('([^']+)','([^']+)','([^']+)','([^']+)',(\d+),'([^']+)'\)/g)];
-if(panelSeedEntries.length!==144)throw new Error("Database navigation migration must persist all 144 canonical child entries; found "+panelSeedEntries.length);
+const panelSeedEntries=[...panelNavigationMigration.matchAll(/\('([^']+)','([^']+)','([^']+)','([^']+)',(\d+),'([^']+)'\)/g),...panelNavigationEnhancement.matchAll(/\('([^']+)','([^']+)','([^']+)','([^']+)',(\d+),'([^']+)'\)/g)];
+if(panelSeedEntries.length!==148)throw new Error("Database navigation migrations must persist all 148 canonical child entries; found "+panelSeedEntries.length);
 const panelChildKeys=new Set(),panelChildCounts=new Map();
 for(const entry of panelSeedEntries){
  const [,key,parent,title,route,sortOrder,permission]=entry;
@@ -80,7 +81,8 @@ for(const entry of panelSeedEntries){
 }
 for(const key of canonicalPanelKeys)if(!panelChildCounts.get(key))throw new Error("Canonical panel has no persisted database navigation children: "+key);
 if(!panelNavigationMigration.includes("select id,'admin',true,sort_order,false"))throw new Error("Operational module placeholders must be hidden from the admin menu after their functional links are persisted");
-if(!panelNavigationTest.includes("144 functional child routes")||!panelNavigationTest.includes("30 operational module records"))throw new Error("Database menu integration test must validate all canonical children and duplicate visibility");
+if(!panelNavigationEnhancement.includes("smart-calendar-5")||!panelNavigationEnhancement.includes("business-rules-5")||!panelNavigationEnhancement.includes("sla-4"))throw new Error("Calendar, business-rule and SLA menu entries must target distinct implemented tabs");
+if(!panelNavigationTest.includes("148 functional child routes")||!panelNavigationTest.includes("30 operational module records"))throw new Error("Database menu integration test must validate all canonical children and duplicate visibility");
 if(!dynamicMenu.includes('router.get("/api/dashboard/menu-tree"')||!dynamicMenu.includes("from menu_items")||!dynamicMenu.includes("CANONICAL_ROOT_KEYS"))throw new Error("Canonical menu API must build the navigation tree from database records");
 if(!sidebar.includes('/api/dashboard/menu-tree?panel=admin')||sidebar.includes("MASTER_MENU")||!sidebar.includes("function flattenTitles(nodes:MenuNode[])"))throw new Error("Admin sidebar must render and search the recursive database menu without a local menu definition");
 if(!adminDashboard.includes('/api/dashboard/menu-tree?panel=admin')||adminDashboard.includes("MASTER_MENU")||!adminDashboard.includes("canonical-panel-grid"))throw new Error("Management dashboard must render panel cards from the database menu API");
