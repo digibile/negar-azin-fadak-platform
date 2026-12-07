@@ -7,7 +7,7 @@ import {api} from "../../../lib/api";
 type Step={name:string;status:string;conclusion:string|null;number:number;startedAt:string|null;completedAt:string|null};
 type Stage={id:number;name:string;status:string;conclusion:string|null;startedAt:string|null;completedAt:string|null;url:string;steps:Step[]};
 type Status={configured:boolean;repository:string;workflow:string;workflowState?:string;mainSha?:string|null;deployedSha?:string|null;updateAvailable?:boolean;targetSha?:string|null;pendingUpdates?:{order:number;sha:string;message:string;author:string;date:string|null;ready:boolean}[];nextUpdate?:{sha:string;message:string;author:string;date:string|null}|null;progress:number;failed:boolean;running:boolean;run?:{id:number;status:string;conclusion:string|null;sha:string;createdAt:string;updatedAt:string;url:string}|null;stages:Stage[]};
-type UpdatePackage={id:string;version:string;source_commit:string;base_commit:string;description:string;release_notes:string[];migration_files:string[];sha256:string;size_bytes:number|string;file_count:number;status:string;uploaded_at:string;install_requested_at:string|null;completed_at:string|null;failure_reason:string|null};
+type UpdatePackage={id:string;version:string;source_commit:string;base_commit:string;description:string;release_notes:string[];file_manifest:Record<string,string>;migration_files:string[];sha256:string;size_bytes:number|string;file_count:number;status:string;uploaded_at:string;install_requested_at:string|null;completed_at:string|null;failure_reason:string|null};
 type DatabaseStatus={engine:string;totalMigrations:number;appliedCount:number;pendingCount:number;latestApplied:{version:string;applied_at:string}|null;recentApplied:{version:string;applied_at:string}[];pendingMigrations:string[]};
 
 const active=["queued","in_progress","waiting","requested","pending"];
@@ -163,6 +163,7 @@ export default function UpdatesPage(){
       <div><span>SHA-256 بسته</span><code>{item.sha256.slice(0,16)}…</code></div>
      </div>
      {item.release_notes?.length>0&&<div><strong>تغییرات نسخه</strong><ul>{item.release_notes.map((note,index)=><li key={index}>{note}</li>)}</ul></div>}
+     <details><summary>فهرست فایل‌های بسته ({Object.keys(item.file_manifest||{}).length})</summary><ul>{Object.entries(item.file_manifest||{}).map(([name,hash])=><li key={name}><code>{name}</code> · <code>{hash.slice(0,16)}…</code></li>)}</ul></details>
      {item.migration_files?.length>0&&<div><strong>Migrationهای همراه نسخه</strong><ul>{item.migration_files.map(name=><li key={name}><code>{name}</code></li>)}</ul></div>}
      {item.failure_reason&&<div className="error">{item.failure_reason}</div>}
      <div className="platform-update-actions"><button className="admin-link release-trigger-button" onClick={()=>installZip(item.id,item.version)} disabled={item.status==="applied"||item.status==="installing"||installingZip!==null}>{installingZip===item.id?"در حال ارسال...":item.status==="failed"?"تلاش مجدد برای نصب":"تأیید و نصب نسخه"}</button></div>
