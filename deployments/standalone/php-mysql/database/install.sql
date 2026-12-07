@@ -132,3 +132,23 @@ CREATE TABLE IF NOT EXISTS seller_domains (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO schema_migrations(version) VALUES('0003_otp_tenancy_security') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+ id CHAR(36) NOT NULL PRIMARY KEY,
+ actor_user_id CHAR(36) NULL,
+ tenant_id CHAR(36) NULL,
+ action VARCHAR(120) NOT NULL,
+ entity_type VARCHAR(80) NOT NULL,
+ entity_id VARCHAR(190) NULL,
+ metadata JSON NOT NULL,
+ ip_address VARCHAR(45) NULL,
+ user_agent VARCHAR(1000) NULL,
+ created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ INDEX idx_audit_actor_time(actor_user_id,created_at),
+ INDEX idx_audit_tenant_time(tenant_id,created_at),
+ INDEX idx_audit_entity(entity_type,entity_id,created_at),
+ INDEX idx_audit_action_time(action,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO schema_migrations(version) VALUES('0004_audit_events') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
