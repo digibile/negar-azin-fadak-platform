@@ -23,7 +23,11 @@ const slugify=(v:string)=>v.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/
 const safeObject=(v:any)=>v&&typeof v==="object"&&!Array.isArray(v)?v:{};
 const list=(v:any,max=24)=>Array.isArray(v)?v.slice(0,max).map((x:any)=>safeObject(x)):[];
 
-async function tenant(req:any){return resolveTenant(req,(req as any).user);}
+async export function isAllowedGeneratedSourcePath(path:string,framework:string,webPrefix:string,apiPrefix:string):boolean{
+ const inAllowedPrefix=framework==="Python + FastAPI"?path.startsWith(apiPrefix):path.startsWith(webPrefix)||path.startsWith(apiPrefix);
+ return inAllowedPrefix&&!path.includes("..")&&!path.startsWith("/")&&/\.(tsx|ts|css|py)$/.test(path);
+}
+function tenant(req:any){return resolveTenant(req,(req as any).user);}
 function promptFor(tool:ToolKey,request:string,framework:string,language:string,name:string){
  const rules=[
   "Return only valid JSON. No markdown, no executable source code, no SQL, no shell commands.",
@@ -140,7 +144,7 @@ aiWorkshopRouter.post("/api/ai/workshop/save",requireAuth,asyncHandler(async(req
  const name=textValue(req.body?.name,180)||artifact.title;
  const framework=textValue(req.body?.framework,100)||"Next.js + TypeScript";
  const slug=slugify(artifact.slug),webPrefix=(framework==="React + TypeScript"?"apps/web/components/ai-generated/":"apps/web/app/ai-generated/")+slug+"/",apiPrefix="apps/api/src/ai-generated/"+slug+"/";
- if(artifact.sourceFiles.some((file:any)=>!((framework==="Python + FastAPI"?file.path.startsWith(apiPrefix):file.path.startsWith(webPrefix)||file.path.startsWith(apiPrefix))&&!file.path.includes("..")&&!file.path.startsWith("/")&&/\\.(tsx|ts|css|py)$/.test(file.path))))return res.status(400).json({error:"مسیر یکی از فایل‌های منبع خارج از محدوده مجاز است."});
+ if(artifact.sourceFiles.some((file:any)=>!isAllowedGeneratedSourcePath(file.path,framework,webPrefix,apiPrefix)))return res.status(400).json({error:"مسیر یکی از فایل‌های منبع خارج از محدوده مجاز است."});
  if(key==="menu"){
   const rootKey="ai-"+slugify(artifact.slug)+"-"+randomUUID().slice(0,8);
   const root=await query("insert into menu_items(menu_key,parent_id,title,path,icon,sort_order,permission,is_active,children) values($1,null,$2,'#','layout-grid',900,null,false,'[]'::jsonb) returning id,menu_key,title",[rootKey,name]);
