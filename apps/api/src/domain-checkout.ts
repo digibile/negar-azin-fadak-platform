@@ -403,15 +403,22 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
   await client.query("update marketplace_orders set status='refunded',updated_at=now() where id=$1 and tenant_id=$2",[order.id,t.id]);
   const refundCarrierCost=Math.max(0,Number(order.delivery_quote_snapshot?.carrierCost||0));
   const refundCustomerShipping=Math.max(0,Number(order.shipping_amount||0));
+  if(!Number.isFinite(Number(payment.rows[0].amount))||Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005){
+   await client.query("rollback");
+   return res.status(409).json({error:"مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست؛ بازگشت وجه خودکار متوقف شد"});
+  }
   const refundLedgerLines:any[]=[
    {accountCode:"2101",accountName:"بستانکاران فروشندگان",accountType:"liability",debit:Number(order.seller_payable)},
    {accountCode:"4101",accountName:"درآمد کمیسیون",accountType:"revenue",debit:Number(order.commission_amount)}
   ];
+  // Exact reversal of the original payment journal: reverse carrier payable,
+  // shipping revenue, or excess-carrier expense instead of creating a new expense.
+  if(refundCarrierCost>0)refundLedgerLines.push({accountCode:"2201",accountName:"بستانکاران شرکت‌های حمل",accountType:"liability",debit:refundCarrierCost});
   if(refundCustomerShipping>refundCarrierCost)refundLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",debit:refundCustomerShipping-refundCarrierCost});
-  if(refundCustomerShipping>0)refundLedgerLines.push({accountCode:"5202",accountName:"هزینه بازپرداخت وجه حمل به مشتری",accountType:"expense",debit:Math.min(refundCustomerShipping,refundCarrierCost)});
+  if(refundCarrierCost>refundCustomerShipping)refundLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",credit:refundCarrierCost-refundCustomerShipping});
   refundLedgerLines.push(payment.rows[0].provider_code==="credit_facility"
-   ? {accountCode:"1201",accountName:"مطالبات اعتباری مشتریان",accountType:"asset",credit:Number(order.total_amount)}
-   : {accountCode:"1101",accountName:"حساب پرداخت‌های پلتفرم",accountType:"asset",credit:Number(order.total_amount)});
+   ? {accountCode:"1201",accountName:"مطالبات اعتباری مشتریان",accountType:"asset",credit:Number(payment.rows[0].amount)}
+   : {accountCode:"1101",accountName:"حساب پرداخت‌های پلتفرم",accountType:"asset",credit:Number(payment.rows[0].amount)});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"REF-"+rr.rows[0].refund_no,sourceType:"marketplace_refund",sourceId:rr.rows[0].id,description:"معکوس‌سازی پرداخت سفارش "+order.order_no,createdBy:(req as any).user.id,currency:order.currency||"IRR",lines:refundLedgerLines});
   const paidSettlement=settlementLink.rows.find((x:any)=>x.status==="paid");
   if(paidSettlement&&Number(order.seller_payable)>0){
