@@ -1,0 +1,91 @@
+<?php
+declare(strict_types=1);
+
+session_name('sookar_install_v2');
+session_set_cookie_params(['lifetime'=>0,'path'=>'/','secure'=>!empty($_SERVER['HTTPS']),'httponly'=>true,'samesite'=>'Strict']);
+if (session_status() !== PHP_SESSION_ACTIVE) session_start();
+
+$root = __DIR__;
+$lock = $root . '/var/installed.lock';
+$configPath = $root . '/var/config.php';
+$error = '';
+$done = false;
+
+function h(string $value): string { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
+function page(string $title, string $body): never {
+    echo '<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.h($title).'</title><style>
+    *{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#182230;font-family:Tahoma,Arial,sans-serif;line-height:1.9}.wrap{max-width:760px;margin:5vh auto;padding:24px}.card{background:#fff;border:1px solid #e4e8ef;border-radius:18px;padding:28px;box-shadow:0 12px 40px #1822300b}h1{font-size:25px;margin:0 0 8px}.muted{color:#667085}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;font-weight:700;margin:12px 0 5px}input{width:100%;padding:12px;border:1px solid #cfd6e2;border-radius:9px;font:inherit}button{margin-top:22px;border:0;border-radius:9px;background:#0f766e;color:white;padding:13px 22px;font:inherit;font-weight:700;cursor:pointer}.notice{padding:12px 14px;border-radius:9px;background:#eff8ff;margin:18px 0}.error{background:#fff1f0;color:#9b1c1c}.success{background:#ecfdf3;color:#067647}@media(max-width:600px){.grid{grid-template-columns:1fr}.wrap{margin:0;padding:12px}.card{padding:18px}}
+    </style><body><main class="wrap"><section class="card">'.$body.'</section></main></body></html>';
+    exit;
+}
+
+if (is_file($lock) || is_file($configPath)) {
+    page('سوکار نصب شده است', '<h1>سوکار قبلاً نصب شده است</h1><p class="muted">برای امنیت، نصب‌کننده قفل شده است. فایل install.php را از فضای عمومی حذف کنید.</p>');
+}
+if (empty($_SESSION['install_token'])) $_SESSION['install_token'] = bin2hex(random_bytes(32));
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        if (!hash_equals((string)$_SESSION['install_token'], (string)($_POST['token'] ?? ''))) throw new RuntimeException('درخواست نصب معتبر نیست؛ صفحه را تازه‌سازی کنید.');
+        $host = trim((string)($_POST['db_host'] ?? ''));
+        $port = (int)($_POST['db_port'] ?? 3306);
+        $name = trim((string)($_POST['db_name'] ?? ''));
+        $user = trim((string)($_POST['db_user'] ?? ''));
+        $pass = (string)($_POST['db_password'] ?? '');
+        $email = mb_strtolower(trim((string)($_POST['admin_email'] ?? '')), 'UTF-8');
+        $adminPass = (string)($_POST['admin_password'] ?? '');
+        $adminName = trim((string)($_POST['admin_name'] ?? 'مدیر سامانه'));
+        if ($host === '' || $name === '' || $user === '' || $port < 1 || $port > 65535) throw new RuntimeException('اطلاعات اتصال پایگاه داده کامل نیست.');
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) throw new RuntimeException('ایمیل مدیر معتبر نیست.');
+        if (strlen($adminPass) < 12) throw new RuntimeException('گذرواژه مدیر باید حداقل ۱۲ نویسه باشد.');
+        if (strlen($adminName) < 2) throw new RuntimeException('نام مدیر معتبر نیست.');
+        if (!extension_loaded('pdo_mysql')) throw new RuntimeException('افزونه PDO MySQL روی هاست فعال نیست.');
+        if (!is_dir($root.'/var') && !mkdir($root.'/var', 0750, true)) throw new RuntimeException('ساخت پوشه var ممکن نیست.');
+
+        $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
+        $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false]);
+        $sql = file_get_contents($root.'/database/install.sql');
+        if ($sql === false) throw new RuntimeException('فایل ساختار پایگاه داده پیدا نشد.');
+        foreach (preg_split('/;\\s*(?:\\r?\\n|$)/', trim($sql)) as $statement) {
+            $statement = trim($statement);
+            if ($statement !== '') $pdo->exec($statement);
+        }
+        $hash = password_hash($adminPass, PASSWORD_ARGON2ID);
+        $stmt = $pdo->prepare("INSERT INTO users(email,password_hash,full_name,role,status) VALUES(?,?,?,'admin','active') ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash),full_name=VALUES(full_name),role='admin',status='active'");
+        $stmt->execute([$email, $hash, $adminName]);
+
+        $config = [
+            'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'timezone'=>'Asia/Tehran'],
+            'database'=>['host'=>$host,'port'=>$port,'name'=>$name,'user'=>$user,'password'=>$pass],
+        ];
+        $export = "<?php\ndeclare(strict_types=1);\nreturn " . var_export($config, true) . ";\n";
+        $tmp = $configPath.'.tmp';
+        if (file_put_contents($tmp, $export, LOCK_EX) === false) throw new RuntimeException('ذخیره تنظیمات ناموفق بود.');
+        chmod($tmp, 0640);
+        if (!rename($tmp, $configPath)) throw new RuntimeException('ثبت نهایی تنظیمات ناموفق بود.');
+        file_put_contents($lock, "installed_at=".gmdate('c')."\nversion=2.0.0\n", LOCK_EX);
+        chmod($lock, 0640);
+        $done = true;
+        unset($pass, $adminPass);
+    } catch (Throwable $e) {
+        $error = $e->getMessage();
+    }
+}
+
+if ($done) {
+    page('نصب سوکار کامل شد', '<h1>نصب سوکار نسل دوم انجام شد</h1><div class="notice success">پایگاه داده ساخته شد، مدیر اصلی ثبت شد و قفل نصب فعال شد.</div><p>برای امنیت، فایل <strong>install.php</strong> را حذف کنید و دسترسی پوشه <strong>var</strong> را محدود نگه دارید.</p><p><a href="public/">ورود به سامانه</a></p>');
+}
+$alert = $error !== '' ? '<div class="notice error">'.h($error).'</div>' : '';
+page('نصب آسان سوکار 2.0.0', '<h1>نصب آسان سوکار</h1><p class="muted">نسخه مستقل 2.0.0 برای PHP و MySQL. نیازی به Node.js یا Docker نیست.</p>'.$alert.'
+<div class="notice">پیش‌نیاز: PHP 8.2 یا بالاتر، افزونه PDO MySQL، MySQL 8 یا MariaDB سازگار و دسترسی نوشتن در پوشه var. ابتدا یک پایگاه داده و کاربر در DirectAdmin/cPanel بسازید.</div>
+<form method="post" autocomplete="off"><input type="hidden" name="token" value="'.h((string)$_SESSION['install_token']).'">
+<h3>اتصال پایگاه داده</h3><div class="grid">
+<div><label>میزبان</label><input name="db_host" value="localhost" required></div>
+<div><label>پورت</label><input name="db_port" type="number" value="3306" required></div>
+<div><label>نام پایگاه داده</label><input name="db_name" required></div>
+<div><label>نام کاربر پایگاه داده</label><input name="db_user" required></div>
+</div><label>گذرواژه پایگاه داده</label><input name="db_password" type="password" autocomplete="new-password">
+<hr><h3>مدیر اصلی سامانه</h3><label>نام مدیر</label><input name="admin_name" value="مدیر سامانه" required>
+<label>ایمیل ورود</label><input name="admin_email" type="email" required>
+<label>گذرواژه مدیر (حداقل ۱۲ نویسه)</label><input name="admin_password" type="password" minlength="12" autocomplete="new-password" required>
+<button type="submit">نصب سوکار 2.0.0</button></form>');
