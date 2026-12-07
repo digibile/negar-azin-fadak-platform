@@ -208,7 +208,7 @@ platformUpdatesRouter.post("/api/platform/update",requireAuth,requirePermission(
   for(const run of existingBuilds){
     const jobData=await github("/repos/"+ownerRepo+"/actions/runs/"+run.id+"/jobs?per_page=100",{},githubToken);
     const steps=(jobData.jobs||[]).flatMap((job:any)=>job.steps||[]);
-    const required=["Verify platform integrity","API build","Database migrations","API tests","Web build","Package exact SHA","Upload reviewable build artifact"];
+    const required=["Verify platform integrity","API build","Database migrations","API tests","Web build","Package exact SHA","Upload reviewable build artifact","Test versioned ZIP package builder and verifier"];
     if(required.every(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success"))){
       const deployedSteps=["Deploy with rollback","Production health and release check","Verify public HTTPS endpoint"];
       if(!deployedSteps.some(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success"))){
