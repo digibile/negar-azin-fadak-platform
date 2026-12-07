@@ -238,6 +238,10 @@ jobs:
           CSRF="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["csrfToken"];')"
           test -n "$CSRF"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/auth/me | grep -q 'ci-admin@example.invalid'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity.json
+          grep -q '"canManageRoles":true' /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
       - name: Validate installer and SQL package files
         run: |
