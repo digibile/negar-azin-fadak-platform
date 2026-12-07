@@ -25,7 +25,7 @@ if(!server.includes('app.use("/api/content",tenantContentRouter)'))throw new Err
 for(const route of ['router.get("/forms"','router.post("/forms"','router.put("/forms/:id"','router.get("/pages"','router.post("/pages"','router.put("/pages/:id"']){
  if(!tenantContent.includes(route))throw new Error("Tenant-scoped content route is missing: "+route);
 }
-if((tenantContent.match(/where tenant_id=\$1/g)||[]).length<4)throw new Error("Tenant-scoped content read/update predicates are incomplete");
+if((tenantContent.match(/where tenant_id=\$1/g)||[]).length!==2||(tenantContent.match(/and tenant_id=\$6/g)||[]).length!==2||(tenantContent.match(/insert into (form_definitions|page_definitions)\(tenant_id,/g)||[]).length!==2)throw new Error("Tenant-scoped content read, create, and update predicates are incomplete");
 if(/app\.(get|post|put|patch|delete)\("\/api\/content\/(forms|pages)(\/|")/.test(server))throw new Error("Unscoped legacy content route is registered before tenant-scoped router");
 if(server.includes("formSchema")||server.includes("pageSchema"))throw new Error("Legacy content validation imports remain in the root server");
 
