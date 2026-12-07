@@ -42,6 +42,7 @@ $path = $request->path();
 $method = $request->method();
 
 try {
+    if (Identity::dispatch($request, $path, $method)) { exit; }
     if ($method === 'GET' && $path === '/health') {
         Database::connection()->query('SELECT 1');
         Response::json(['status' => 'ok', 'database' => 'ok', 'version' => Sookar\VERSION]);
