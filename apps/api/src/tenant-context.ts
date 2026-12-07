@@ -6,6 +6,12 @@ function host(req:any):string{
   return typeof req.hostname==="string"?req.hostname.trim().toLowerCase().replace(/\.$/,""):"";
 }
 
+function isPlatformHost(value:string):boolean{
+  const builtIn=new Set(["sookar.ir","www.sookar.ir","digibile.ir","www.digibile.ir","localhost","127.0.0.1"]);
+  const configured=new Set((process.env.PLATFORM_HOSTS||"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
+  return builtIn.has(value)||configured.has(value);
+}
+
 type TenantQuery=(sql:string,params?:unknown[])=>Promise<{rowCount:number|null;rows:any[]}>;
 
 export async function resolveTenantWithQuery(req:any,user:{id:string;role:string},runQuery:TenantQuery):Promise<TenantContext|null>{
@@ -18,15 +24,20 @@ export async function resolveTenantWithQuery(req:any,user:{id:string;role:string
   }
   const currentHost=host(req);
   if(currentHost){
-    const byDomain=await runQuery("select t.id,t.name,t.code from seller_domains d join tenants t on t.id=d.tenant_id where d.hostname=$1 and d.verification_status='verified' and t.status='active' limit 1",[currentHost]);
+    const byDomain=await runQuery("select t.id,t.name,t.code,d.verification_status from seller_domains d join tenants t on t.id=d.tenant_id where d.hostname=$1 and t.status='active' limit 1",[currentHost]);
     if(byDomain.rowCount){
-      const tenant=byDomain.rows[0];
+      const domain=byDomain.rows[0];
+      if(domain.verification_status!=="verified") return null;
+      const tenant:TenantContext={id:domain.id,name:domain.name,code:domain.code};
       if(user.role==="admin") return tenant;
       const member=await runQuery("select 1 from user_tenants where user_id=$1 and tenant_id=$2",[user.id,tenant.id]);
-      // A verified domain is authoritative. Never fall through to a different
-      // default tenant when the authenticated user is not a member of its tenant.
+      // A mapped domain is authoritative. Never fall through to a different
+      // default tenant when verification or tenant membership is missing.
       return member.rowCount?tenant:null;
     }
+    // Only the platform's own hosts may use a user's default tenant. Unknown
+    // hosts must not inherit tenant data simply because the user has membership.
+    if(!isPlatformHost(currentHost)) return null;
   }
   const r=user.role==="admin"
     ?await runQuery("select id,name,code from tenants where status='active' order by created_at limit 1")
