@@ -95,6 +95,7 @@ jobs:
           git merge-base --is-ancestor "$TARGET_SHA" FETCH_HEAD || { echo "Only commits already reachable from main may be deployed."; exit 4; }
           echo "RELEASE_SHA_VERIFIED_ON_MAIN=$TARGET_SHA"
       - name: Download and verify manager-uploaded ZIP update
+        id: verify_zip_package
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.update_package_id != '' }}
         shell: bash
         env:
@@ -110,8 +111,9 @@ jobs:
             -H "Authorization: Bearer $PACKAGE_TOKEN" \
             "https://sookar.ir/api/platform/packages/$PACKAGE_ID/download" \
             -o /tmp/naf-platform-update.zip
-          node scripts/verify-update-package.mjs /tmp/naf-platform-update.zip "$TARGET_SHA"
-          rm -f /tmp/naf-platform-update.zip
+          node scripts/verify-update-package.mjs /tmp/naf-platform-update.zip "$TARGET_SHA" | tee /tmp/naf-update-verification.txt
+          grep '^UPDATE_PACKAGE_BASE_SHA=' /tmp/naf-update-verification.txt >> "$GITHUB_OUTPUT"
+          rm -f /tmp/naf-platform-update.zip /tmp/naf-update-verification.txt
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -370,17 +372,22 @@ jobs:
         shell: bash
         env:
           RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
+          EXPECTED_BASE_SHA: ${{ steps.verify_zip_package.outputs.base_sha }}
         run: |
           set -euo pipefail
           HOST='${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}'
           PORT='${{ secrets.DEPLOY_PORT }}'
-          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' bash -s" <<'REMOTE'
+          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" "RELEASE_SHA='$RELEASE_SHA' EXPECTED_BASE_SHA='$EXPECTED_BASE_SHA' bash -s" <<'REMOTE'
           set -euo pipefail
           BASE=/home/sookar/domains/sookar.ir/negar-platform
           SHA="$RELEASE_SHA"
           RELEASE="$BASE/releases/$SHA"
           CURRENT="$BASE/current"
           PREVIOUS="$(readlink -f "$CURRENT" 2>/dev/null || true)"
+          if [ -n "$EXPECTED_BASE_SHA" ]; then
+            [[ "$EXPECTED_BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid expected base SHA."; exit 33; }
+            test "$(basename "$PREVIOUS")" = "$EXPECTED_BASE_SHA" || { echo "The active release changed after package review; refusing stale ZIP deployment."; exit 34; }
+          fi
           test -f "$BASE/.env"
           test "$(stat -c %a "$BASE/.env")" = "600"
           mkdir -p "$BASE/releases" "$RELEASE"
