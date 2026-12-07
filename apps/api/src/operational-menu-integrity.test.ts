@@ -161,3 +161,25 @@ test("frontend management panel 17 has its dedicated real runtime contract",asyn
  const actions=(await query(`select action_code from module_actions where module_id=(select id from platform_modules where code='17-frontend-management') and is_active=true and action_code=any($1)`,[["read","write","delete"]])).rows;
  assert.equal(actions.length,3,"frontend management must expose read/write/delete actions");
 });
+
+test("all 20 panels serve 144 persisted navigation entries from the canonical database tree",async()=>{
+ const panelKeys=["01-dashboard","02-organizations","03-users-access","04-customers-360","05-smart-calendar","06-business-rules","07-sla","08-accounting-finance","09-commerce-stores","10-domains","11-merchants","12-sellers","13-payments-settlement","14-form-builder","15-menu-builder","16-page-builder","17-frontend-management","18-notifications","19-documents-governance","20-system-settings"];
+ const roots=(await query("select menu_key,permission from menu_items where menu_key=any($1) and parent_id is null and is_active=true",[panelKeys])).rows;
+ assert.equal(roots.length,20,"all canonical panel roots must be active");
+ const children=(await query(`select c.menu_key,c.title,c.path,c.permission,p.menu_key as parent_key,p.permission as parent_permission
+  from menu_items c join menu_items p on p.id=c.parent_id
+  where c.menu_key like 'panel-%' and c.is_active=true and p.menu_key=any($1)
+  order by p.sort_order,c.sort_order,c.id`,[panelKeys])).rows;
+ assert.equal(children.length,144,"all 144 functional child routes must be persisted in menu_items");
+ for(const child of children){
+  assert.ok(child.title.trim(),`empty menu title: ${child.menu_key}`);
+  assert.ok(child.path.startsWith("/"),`menu route must be an internal path: ${child.menu_key}`);
+  assert.equal(child.permission,child.parent_permission,`child permission must inherit its panel boundary: ${child.menu_key}`);
+ }
+ const counts=new Map<string,number>();
+ for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
+ for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
+ const hidden=(await query(`select count(*)::int as n from menu_items m join menu_item_panels p on p.menu_item_id=m.id
+  where m.menu_key=any($1) and p.panel_code='admin' and p.is_visible=false`,[nestedMenuKeys])).rows[0].n;
+ assert.equal(hidden,30,"operational module records must not duplicate the 144 functional links in the admin menu");
+});
