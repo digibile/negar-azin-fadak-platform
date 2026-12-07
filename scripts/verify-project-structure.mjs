@@ -20,6 +20,14 @@ const required=[
 ];
 for(const item of required) assert.ok(existsSync(join(root,item)),`Missing canonical project path: ${item}`);
 
+const migrationDirectory=join(root,"database/migrations");
+const migrationFiles=readdirSync(migrationDirectory).filter(name=>name.endsWith(".sql"));
+assert.ok(migrationFiles.length>0,"Canonical database migrations directory must not be empty");
+for(const name of migrationFiles){
+ assert.match(name,/^\d{3}_[a-z0-9][a-z0-9_-]*\.sql$/i,`Migration must use the canonical numeric prefix: ${name}`);
+ assert.ok(readFileSync(join(migrationDirectory,name),"utf8").trim().length>0,`Empty migration is not allowed: ${name}`);
+}
+
 const workflows=readdirSync(join(root,".github/workflows")).filter(name=>/\.ya?ml$/i.test(name));
 assert.deepEqual(workflows,["deploy-sookar-main.yml"],"Exactly one canonical GitHub Actions workflow must exist");
 
