@@ -22,7 +22,7 @@ function create() {
   const base=arg("--base");
   const commit=arg("--commit","HEAD");
   const notes=process.argv.flatMap((x,i)=>x==="--note"&&process.argv[i+1]?[process.argv[i+1]]:[]);
-  if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)||!/^([a-f0-9]{40})$/i.test(base)) {
+  if(!/^\d+\.\d+\.\d+$/.test(version)||!/^([a-f0-9]{40})$/i.test(base)) {
     throw new Error("Usage: node scripts/create-update-package.mjs --version 1.0.1 --base <deployed-sha> [--commit <sha>] [--note <text>]");
   }
   const sourceCommit=run("git",["rev-parse",commit]);
