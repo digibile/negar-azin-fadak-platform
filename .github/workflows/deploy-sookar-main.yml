@@ -276,7 +276,7 @@ jobs:
           retention-days: 7
 
       - name: Prepare SSH
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[deploy-sookar]') || contains(github.event.head_commit.message, '[inspect-vamcity]'))) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -286,37 +286,8 @@ jobs:
           chmod 700 ~/.ssh
           ssh-keyscan -T 15 -p '${{ secrets.DEPLOY_PORT }}' '${{ secrets.DEPLOY_HOST }}' >> ~/.ssh/known_hosts
           chmod 644 ~/.ssh/known_hosts
-      - name: Inspect Vamcity source backup (read-only)
-        if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[inspect-vamcity]') }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          HOST='${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}'
-          PORT='${{ secrets.DEPLOY_PORT }}'
-          ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-          BACKUP=/home/roofixo/domains/roofixo.ir/public_html/vamcityc_aqayevamdb_2026-10-11_15-51-44.zip
-          if [ ! -r "$BACKUP" ]; then
-            if [ -e "$BACKUP" ]; then echo "VAMCITY_BACKUP_EXISTS_BUT_NOT_READABLE=1"; else echo "VAMCITY_BACKUP_PATH_NOT_VISIBLE_TO_DEPLOY_USER=1"; fi
-            echo "DEPLOY_SSH_USER=$(id -un)"
-            for item in /home/roofixo /home/roofixo/domains /home/roofixo/domains/roofixo.ir /home/roofixo/domains/roofixo.ir/public_html "$BACKUP"; do
-              ls -ld "$item" 2>&1 || true
-            done
-            exit 0
-          fi
-          stat -c 'VAMCITY_BACKUP_BYTES=%s VAMCITY_BACKUP_MODE=%a VAMCITY_BACKUP_OWNER=%U:%G' "$BACKUP"
-          sha256sum "$BACKUP" | sed 's#  .*#  [backup archive]#'
-          unzip -tq "$BACKUP"
-          mapfile -t BAK_FILES < <(unzip -Z1 "$BACKUP" | grep -Ei '\\.bak$' || true)
-          echo "VAMCITY_BAK_FILES=${#BAK_FILES[@]}"
-          printf '%s\\n' "${BAK_FILES[@]}" | sed 's#^#VAMCITY_BAK_ENTRY=#'
-          echo "SQL_SERVER_CONTAINERS:"
-          docker ps --format '{{.Names}}|{{.Image}}|{{.Status}}' | grep -Ei 'sql|mssql|vamcity' || true
-          df -h /home/roofixo /home/sookar
-          REMOTE
-
       - name: Preflight Sookar.ir production target
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -337,7 +308,7 @@ jobs:
           REMOTE
 
       - name: Upload release
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -346,7 +317,7 @@ jobs:
           BASE=/home/sookar/domains/sookar.ir/negar-platform
           scp -i ~/.deploy_key -P "$PORT" -o BatchMode=yes /tmp/negar-platform.tar.gz "$HOST:$BASE/negar-platform.tar.gz"
       - name: Deploy with rollback
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         env:
           RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
@@ -402,7 +373,7 @@ jobs:
           echo "DEPLOYED_SHA=$SHA"
           REMOTE
       - name: Production health and release check
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         env:
           RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
         run: |
@@ -419,7 +390,7 @@ jobs:
           echo PRODUCTION_DEPLOYMENT_OK
           REMOTE
       - name: Reload DirectAdmin Nginx configuration
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -428,7 +399,7 @@ jobs:
           ssh -i ~/.deploy_key -p "$PORT" -o BatchMode=yes -o ConnectTimeout=20 "$HOST" '/usr/local/directadmin/custombuild/build rewrite_confs >/dev/null && nginx -t && systemctl reload nginx'
 
       - name: Configure DirectAdmin Nginx routes
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -544,7 +515,7 @@ jobs:
           REMOTE
 
       - name: Verify public HTTPS endpoint
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -579,7 +550,7 @@ jobs:
           echo "MARKETPLACE_PREVIEW_ROUTES_OK"
 
       - name: Verify shared login and customer registration endpoints
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -600,7 +571,7 @@ jobs:
           echo "AUTH_LOGIN_REGISTER_ENDPOINTS_OK"
 
       - name: Verify live Sookar catalog and shopping flow
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -653,7 +624,7 @@ jobs:
 
 
       - name: Materialize local Sookar catalog products from persistent database
-        if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]')) }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_server }}
         shell: bash
         run: |
           set -euo pipefail
@@ -769,7 +740,7 @@ jobs:
           echo "SOOKAR_LOCAL_CATALOG_MATERIALIZED_AND_VERIFIED"
 
   publish-digibile-template:
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-digibile]')) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_to_digibile }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
