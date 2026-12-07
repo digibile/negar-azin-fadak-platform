@@ -25,7 +25,7 @@ router.get("/api/dashboard/menu-tree",requireAuth,async(req:Request,res:Response
    left join menu_item_panels mip on mip.menu_item_id=mi.id and mip.panel_code=$1
    where mi.is_active=true
      and (mip.menu_item_id is null or mip.is_visible=true)
-     and (mi.menu_key=any($2) or mi.parent_id is not null)
+     and (mi.menu_key=any($2) or (mi.parent_id is not null and mi.menu_key like 'panel-%'))
      ${access}
    order by coalesce(mip.sort_order,mi.sort_order),mi.sort_order,mi.id`;
  const rows=(await query(sql,params)).rows;
