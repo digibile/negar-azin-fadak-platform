@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import {useEffect,useMemo,useState} from "react";
-import {usePathname} from "next/navigation";
+import {usePathname,useSearchParams} from "next/navigation";
 import {api} from "../../lib/api";
 import styles from "./AdminSidebar.module.css";
 
@@ -31,17 +31,32 @@ function routePath(path:string|undefined):string{
  if(!path||path==="#")return "";
  try{return new URL(path,"http://menu.local").pathname.replace(/\/$/,"")||"/"}catch{return ""}
 }
-function hasPath(node:MenuNode,path:string):boolean{
- if(routePath(node.path)===path)return true;
- return (node.child_items||[]).some(child=>hasPath(child,path));
+function routeMatches(route:string,currentPath:string,currentSearch:string):boolean{
+ if(routePath(route)!==currentPath)return false;
+ const expected=new URL(route,"http://menu.local").searchParams;
+ if(![...expected.keys()].length)return true;
+ const actual=new URLSearchParams(currentSearch);
+ return [...expected.entries()].every(([key,value])=>actual.getAll(key).includes(value));
+}
+function hasPath(node:MenuNode,path:string,search:string):boolean{
+ if(routeMatches(node.path,path,search))return true;
+ return (node.child_items||[]).some(child=>hasPath(child,path,search));
+}
+function filterMenuNodes(nodes:MenuNode[],query:string):MenuNode[]{
+ return normalize(nodes).flatMap(node=>{
+  const children=filterMenuNodes(node.child_items||[],query);
+  const own=[node.title,node.menu_key||"",node.path||"",String(node.sort_order)].join(" ").toLocaleLowerCase("fa-IR").includes(query);
+  if(!own&&!children.length)return [];
+  return [{...node,child_items:own?normalize(node.child_items||[]):children}];
+ });
 }
 function flattenTitles(nodes:MenuNode[]):string[]{return nodes.flatMap(node=>[node.title,...flattenTitles(node.child_items||[])])}
 
-function TreeNode({node,pathname,closeMobile,depth}:{node:MenuNode;pathname:string;closeMobile:()=>void;depth:number}){
+function TreeNode({node,pathname,search,closeMobile,depth}:{node:MenuNode;pathname:string;search:string;closeMobile:()=>void;depth:number}){
  const [expanded,setExpanded]=useState(false);
  const children=normalize(node.child_items||[]);
  const href=node.path&&node.path!=="#"?node.path:"";
- const active=(!!href&&routePath(href)===pathname)||children.some(x=>hasPath(x,pathname));
+ const active=(!!href&&routeMatches(href,pathname,search))||children.some(x=>hasPath(x,pathname,search));
  useEffect(()=>{if(active)setExpanded(true)},[active]);
  return <div className={styles["tree-child-node"]+" "+(active?styles["child-active"]:"")}>
   <div className={styles["tree-child-head"]}>
@@ -50,13 +65,14 @@ function TreeNode({node,pathname,closeMobile,depth}:{node:MenuNode;pathname:stri
    {children.length>0&&<button type="button" className={styles["master-chevron-button"]} onClick={()=>setExpanded(x=>!x)} aria-expanded={expanded} aria-label={(expanded?"بستن ":"باز کردن ")+node.title}><span className={styles["master-chevron"]}><ChevronIcon/></span></button>}
   </div>
   {expanded&&children.length>0&&<div className={styles["tree-grandchildren"]}>
-   {children.map(child=><TreeNode key={child.id} node={child} pathname={pathname} closeMobile={closeMobile} depth={depth+1}/>)}
+   {children.map(child=><TreeNode key={child.id} node={child} pathname={pathname} search={search} closeMobile={closeMobile} depth={depth+1}/>)}
   </div>}
  </div>;
 }
 
 export default function AdminSidebar(){
  const pathname=usePathname();
+ const search=useSearchParams().toString();
  const [menuItems,setMenuItems]=useState<MenuNode[]>([]);
  const [query,setQuery]=useState("");
  const [error,setError]=useState("");
@@ -77,31 +93,26 @@ export default function AdminSidebar(){
   return()=>{alive=false;window.clearInterval(timer)};
  },[]);
 
- const canonical=useMemo(()=>normalize(menuItems).map(item=>({
-  code:item.menu_key||String(item.id),
-  number:item.menu_key?.match(/^\d{2}/)?.[0]||String(item.sort_order).padStart(2,"0"),
-  title:item.title,
-  route:item.path&&item.path!=="#"?item.path:"",
-  children:normalize(item.child_items||[])
- })),[menuItems]);
-
  const filtered=useMemo(()=>{
   const q=query.trim().toLocaleLowerCase("fa-IR");
-  if(!q)return canonical;
-  return canonical.filter(item=>{
-   const hay=[item.number,item.title,...flattenTitles(item.children)].join(" ").toLocaleLowerCase("fa-IR");
-   return hay.includes(q);
-  });
- },[canonical,query]);
+  const source=q?filterMenuNodes(menuItems,q):normalize(menuItems);
+  return source.map(item=>({
+   code:item.menu_key||String(item.id),
+   number:item.menu_key?.match(/^\d{2}/)?.[0]||String(item.sort_order).padStart(2,"0"),
+   title:item.title,
+   route:item.path&&item.path!=="#"?item.path:"",
+   children:normalize(item.child_items||[])
+  }));
+ },[menuItems,query]);
 
  useEffect(()=>{
   const activeKeys:Record<string,boolean>={};
-  for(const item of canonical){
-   const active=(!!item.route&&routePath(item.route)===pathname)||item.children.some(x=>hasPath(x,pathname));
+  for(const item of filtered){
+   const active=(!!item.route&&routeMatches(item.route,pathname,search))||item.children.some(x=>hasPath(x,pathname,search));
    if(active)activeKeys[item.code]=true;
   }
   setOpen(v=>({...v,...activeKeys}));
- },[pathname,canonical]);
+ },[pathname,search,filtered]);
 
  function toggle(id:string){setOpen(v=>({...v,[id]:!v[id]}))}
  function closeMobile(){if(window.innerWidth<=900)setMobileOpen(false)}
@@ -136,7 +147,7 @@ export default function AdminSidebar(){
        {item.children.length>0?<button type="button" className={styles["master-chevron-button"]} onClick={()=>toggle(item.code)} aria-expanded={expanded} aria-label={(expanded?"بستن ":"باز کردن ")+item.title}><span className={styles["master-chevron"]}><ChevronIcon/></span></button>:<span className={styles["master-chevron-button"]+" "+styles["empty-chevron"]}/>}
       </div>
       {expanded&&item.children.length>0&&<div className={styles["master-children"]}>
-       {item.children.map(child=><TreeNode key={child.id} node={child} pathname={pathname} closeMobile={closeMobile} depth={0}/>)}
+       {item.children.map(child=><TreeNode key={child.id} node={child} pathname={pathname} search={search} closeMobile={closeMobile} depth={0}/>)}
       </div>}
      </section>;
     })}
