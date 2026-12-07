@@ -301,6 +301,7 @@ jobs:
           retention-days: 7
 
       - name: Prepare SSH
+        id: prepare_ssh
         if: ${{ inputs.deploy_to_server || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[deploy-sookar]') || contains(github.event.head_commit.message, '[inspect-vamcity]'))) }}
         shell: bash
         run: |
@@ -818,7 +819,7 @@ jobs:
           echo "SOOKAR_LOCAL_CATALOG_MATERIALIZED_AND_VERIFIED"
 
       - name: Roll back release after failed post-deploy verification
-        if: ${{ failure() && ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
+        if: ${{ failure() && steps.prepare_ssh.outcome == 'success' && ((github.event_name == 'workflow_dispatch' && inputs.deploy_to_server) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-sookar]'))) }}
         shell: bash
         env:
           RELEASE_SHA: ${{ inputs.target_sha || github.sha }}
