@@ -182,13 +182,22 @@ router.post("/api/accounting-finance/bank-reconciliations/:id/matches",requireAu
 router.patch("/api/accounting-finance/bank-reconciliations/:id/status",requireAuth,requirePermission("accounting-finance.write"),async(req,res)=>{
  const t=await tenantOf(req);if(!t)return deny(res,403,"سازمان معتبر پیدا نشد");const s=req.body?.status;
  if(!["draft","in_review","reconciled","approved"].includes(s))return deny(res,400,"وضعیت مغایرت نامعتبر است");
- const old=await query("select * from accounting_bank_reconciliations where id=$1 and tenant_id=$2",[idOf(req,"id"),t.id]);if(!old.rowCount)return deny(res,404,"مغایرت پیدا نشد");
- if(old.rows[0].status==="approved"&&s!=="approved")return deny(res,409,"صورت‌مغایرت تأییدشده قابل بازگشت یا ویرایش مستقیم نیست");
- if(s==="approved"&&old.rows[0].status!=="reconciled")return deny(res,409,"تأیید نهایی فقط پس از تطبیق کامل مجاز است");
- if(s==="reconciled"&&Math.abs(Number(old.rows[0].difference))>0.005)return deny(res,409,"تا رفع اختلاف مانده بانک و دفترکل، وضعیت تطبیق‌شده مجاز نیست");
- if(s==="reconciled"&&old.rows[0].treasury_bank_account_id){const pending=await query("select count(*)::int count from treasury_bank_transactions tx where tx.tenant_id=$1 and tx.bank_account_id=$2 and tx.transaction_date<=$3 and tx.reconciliation_status<>'ignored' and not exists(select 1 from accounting_bank_reconciliation_matches m where m.tenant_id=tx.tenant_id and m.treasury_transaction_id=tx.id)",[t.id,old.rows[0].treasury_bank_account_id,old.rows[0].statement_date]);if(Number(pending.rows[0].count)>0)return deny(res,409,"تا تعیین تکلیف تمام گردش‌های صورت‌حساب، امکان نهایی‌سازی وجود ندارد");}
- const r=await query("update accounting_bank_reconciliations set status=$1,reconciled_by=case when $1 in ('reconciled','approved') then $2 else reconciled_by end,reconciled_at=case when $1 in ('reconciled','approved') then now() else reconciled_at end,updated_at=now() where id=$3 and tenant_id=$4 returning *",[s,actor(req),idOf(req,"id"),t.id]);
- await audit(t.id,actor(req),"bank_reconciliation",idOf(req,"id"),"status",old.rows[0],r.rows[0]);res.json(r.rows[0]);
+ const client=await pool.connect();
+ try{
+  await client.query("begin");
+  const old=await client.query("select * from accounting_bank_reconciliations where id=$1 and tenant_id=$2 for update",[idOf(req,"id"),t.id]);
+  if(!old.rowCount){await client.query("rollback");return deny(res,404,"مغایرت پیدا نشد");}
+  const current=old.rows[0];
+  if(current.status==="approved"&&s!=="approved"){await client.query("rollback");return deny(res,409,"صورت‌مغایرت تأییدشده قابل بازگشت یا ویرایش مستقیم نیست");}
+  if(s==="approved"&&current.status!=="reconciled"){await client.query("rollback");return deny(res,409,"تأیید نهایی فقط پس از تطبیق کامل مجاز است");}
+  if(s==="reconciled"&&Math.abs(Number(current.difference))>0.005){await client.query("rollback");return deny(res,409,"تا رفع اختلاف مانده بانک و دفترکل، وضعیت تطبیق‌شده مجاز نیست");}
+  if(s==="reconciled"&&current.treasury_bank_account_id){
+   const pending=await client.query("select count(*)::int count from treasury_bank_transactions tx where tx.tenant_id=$1 and tx.bank_account_id=$2 and tx.transaction_date<=$3 and tx.reconciliation_status<>'ignored' and not exists(select 1 from accounting_bank_reconciliation_matches m where m.tenant_id=tx.tenant_id and m.treasury_transaction_id=tx.id)",[t.id,current.treasury_bank_account_id,current.statement_date]);
+   if(Number(pending.rows[0].count)>0){await client.query("rollback");return deny(res,409,"تا تعیین تکلیف تمام گردش‌های صورت‌حساب، امکان نهایی‌سازی وجود ندارد");}
+  }
+  const updated=await client.query("update accounting_bank_reconciliations set status=$1,reconciled_by=case when $1 in ('reconciled','approved') then $2 else reconciled_by end,reconciled_at=case when $1 in ('reconciled','approved') then now() else reconciled_at end,updated_at=now() where id=$3 and tenant_id=$4 returning *",[s,actor(req),idOf(req,"id"),t.id]);
+  await client.query("insert into accounting_finance_audit(tenant_id,entity_type,entity_id,action,actor_user_id,before_data,after_data) values($1,'bank_reconciliation',$2,'status',$3,$4,$5)",[t.id,idOf(req,"id"),actor(req),JSON.stringify(current),JSON.stringify(updated.rows[0])]);
+  await client.query("commit");res.json(updated.rows[0]);
+ }catch(e){try{await client.query("rollback");}catch{}throw e;}finally{client.release();}
 });
-
 export {router as accountingFinanceOperationsRouter};
