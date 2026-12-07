@@ -64,7 +64,7 @@ const forbidden=new RegExp("(^|[^A-Za-z])"+String.fromCharCode(69,82,80)+"([^A-Z
 for(const file of [migration,storage,runtime,stage1927,stage2835,stage3645,server,command,commerce,communication,organization,operationsPage,commandPage,sidebar])if(forbidden.test(file))throw new Error("Forbidden terminology detected");
 const panelNavigationMigration=fs.readFileSync(path.join(root,"database/migrations/168_canonical_panel_navigation_items.sql"),"utf8");
 const panelNavigationEnhancement=fs.readFileSync(path.join(root,"database/migrations/169_complete_central_panel_navigation_tabs.sql"),"utf8");
-const panelReconciliationRoute=fs.readFileSync(path.join(root,"database/migrations/172_route_reconciliation_panel_to_accounting_workspace.sql"),"utf8");
+const panelReconciliationRoute=fs.readFileSync(path.join(root,"database/migrations/173_route_reconciliation_panel_to_accounting_workspace.sql"),"utf8");
 const panelRolePermissions=fs.readFileSync(path.join(root,"database/migrations/170_complete_canonical_menu_role_permissions.sql"),"utf8");
 const panelLegacyMenuCleanup=fs.readFileSync(path.join(root,"database/migrations/171_hide_legacy_admin_menu_children.sql"),"utf8");
 const panelFinanceRoutes=fs.readFileSync(path.join(root,"database/migrations/172_financial_panel_navigation_routes.sql"),"utf8");
