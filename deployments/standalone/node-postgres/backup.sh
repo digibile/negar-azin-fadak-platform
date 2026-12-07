@@ -8,7 +8,21 @@ set -a
 . ./.env
 set +a
 mkdir -p backups
+chmod 700 backups
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-docker compose -f docker-compose.production.yml exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "backups/sookar-db-$stamp.dump"
-chmod 600 "backups/sookar-db-$stamp.dump"
-echo "Database backup created: backups/sookar-db-$stamp.dump"
+dump="backups/sookar-db-$stamp.dump"
+config="backups/sookar-config-$stamp.env"
+media="backups/sookar-media-$stamp.tar.gz"
+docker compose -f docker-compose.production.yml exec -T postgres pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > "$dump"
+chmod 600 "$dump"
+cp .env "$config"
+chmod 600 "$config"
+if docker compose -f docker-compose.production.yml ps --status running api --format '{{.Name}}' | grep -q .; then
+  docker compose -f docker-compose.production.yml exec -T api tar -C /app -czf - media > "$media"
+  chmod 600 "$media"
+else
+  rm -f "$media"
+  echo "WARNING: API is not running; media volume was not archived." >&2
+fi
+printf 'Database backup: %s\nConfiguration backup: %s\n' "$dump" "$config"
+[[ ! -f "$media" ]] || printf 'Media backup: %s\n' "$media"
