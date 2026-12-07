@@ -11,11 +11,12 @@ media="${2:-}"
 [[ -f "$dump" && -s "$dump" ]] || fail "Database dump does not exist or is empty."
 if [[ -n "$media" ]]; then
   [[ -f "$media" && -s "$media" ]] || fail "Media archive does not exist or is empty."
-  if tar -tzf "$media" | grep -Eq '(^/|(^|/)\\.\\.(/|$))'; then fail "Unsafe path found in media archive."; fi
+  if tar -tzf "$media" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then fail "Unsafe path found in media archive."; fi
 fi
 set -a
 . ./.env
 set +a
+pg_restore -l "$dump" >/dev/null || fail "The selected file is not a valid PostgreSQL custom-format dump."
 echo "DANGER: This replaces all data in database '$POSTGRES_DB'."
 read -r -p "Type RESTORE-$POSTGRES_DB to continue: " confirm
 [[ "$confirm" == "RESTORE-$POSTGRES_DB" ]] || fail "Confirmation did not match; nothing changed."
