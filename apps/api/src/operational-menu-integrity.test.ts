@@ -199,10 +199,8 @@ test("all 20 panels serve 148 canonical navigation entries from the database tre
   "panel-07-child-03":"/modules/?code=07-sla&tab=sla-3",
   "panel-07-child-04":"/modules/?code=07-sla&tab=sla-5",
   "panel-07-child-05":"/modules/?code=07-sla&tab=sla-4",
-   "panel-08-child-03":"/modules/?code=08-accounting-finance&tab=reports",
-   "panel-08-child-18":"/modules/?code=49-reconciliation&tab=reconciliation",
-   "panel-08-child-19":"/modules/?code=08-accounting-finance&tab=centers",
   "panel-08-child-03":"/modules/?code=08-accounting-finance&tab=reports",
+  "panel-08-child-18":"/modules/?code=49-reconciliation&tab=reconciliation",
   "panel-08-child-19":"/modules/?code=08-accounting-finance&tab=centers"
  };
  for(const [key,route] of Object.entries(expectedTabs))assert.equal(routeByKey.get(key),route,`menu destination must open its own implemented workspace tab: ${key}`);
