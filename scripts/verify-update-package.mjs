@@ -39,7 +39,7 @@ if(entries.slice().sort().join("\n")!==expected.join("\n")) fail("ZIP entries do
 const archiveListing=unzip(["-l",zip],8*1024*1024).toString("utf8");
 const archiveSizes=new Map();
 for(const line of archiveListing.split(/\r?\n/)){
-  const match=line.match(/^\\s*(\\d+)\\s+\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s+(.+)$/);
+  const match=line.match(/^\s*(\d+)\s+\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}\s+(.+)$/);
   if(match) archiveSizes.set(match[2],Number(match[1]));
 }
 if(archiveSizes.size!==expected.length||!Number.isSafeInteger(archiveSizes.get("manifest.json"))||archiveSizes.get("manifest.json")>2*1024*1024) fail("Archive directory sizes do not match the manifest envelope.");
@@ -52,7 +52,7 @@ if(totalUnpacked>1024*1024*1024) fail("ZIP expands beyond the 1 GiB safety limit
 try { unzip(["-t",zip],8*1024*1024); } catch { fail("ZIP CRC or archive structure check failed."); }
 try { execFileSync("git",["merge-base","--is-ancestor",manifest.base_commit,targetSha],{stdio:"ignore"}); } catch { fail("Package base commit is not an ancestor of target commit."); }
 const changes=execFileSync("git",["diff","--name-status",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean);
-const unsupported=changes.filter(line=>/^(?:D|R\\d*|C\\d*)\\t/.test(line));
+const unsupported=changes.filter(line=>/^(?:D|R\d*|C\d*)\t/.test(line));
 if(unsupported.length) fail("Target commit deletes or renames files; ZIP updater does not perform implicit deletions.");
 const changed=execFileSync("git",["diff","--name-only","--diff-filter=AMT",manifest.base_commit,targetSha],{encoding:"utf8"}).trim().split(/\r?\n/).filter(Boolean).sort();
 if(changed.join("\n")!==names.join("\n")) fail("Manifest does not cover the exact changed-file set between base_commit and source_commit.");
