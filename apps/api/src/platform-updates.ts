@@ -399,17 +399,24 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
       const deployed=await resolveDeployedSha(githubToken);
       for(const item of packages.rows){
         if(item.status!=="installing")continue;
-        if(deployed&&String(item.source_commit).trim()===deployed){
-          await query("update platform_update_packages set status='applied',completed_at=coalesce(completed_at,now()),failure_reason=null where id=$1",[item.id]);
-          await fs.unlink(updatePackagePath(item.id)).catch(()=>{});
-          continue;
-        }
         const runs=await github("/repos/"+ownerRepo+"/actions/runs?head_sha="+encodeURIComponent(String(item.source_commit).trim())+"&per_page=10",{},githubToken);
         const run=(runs.workflow_runs||[]).filter((x:any)=>x.event==="workflow_dispatch"&&Date.parse(String(x.created_at||0))>=Date.parse(String(item.install_requested_at||item.uploaded_at))).sort((a:any,b:any)=>Date.parse(String(b.created_at||0))-Date.parse(String(a.created_at||0)))[0];
-        if(run&&["failure","cancelled","timed_out"].includes(String(run.conclusion||""))){
-          await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"اجرای ساخت یا استقرار در GitHub Actions ناموفق شد؛ گزارش اجرای مربوطه را بررسی کنید."]);
-        }else if(run?.conclusion==="success"){
-          await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"اجرای GitHub موفق گزارش شده اما SHA نسخه فعال روی سرور با بسته تطبیق ندارد."]);
+        if(!run||activeStatuses.includes(String(run.status||"")))continue;
+        if(["failure","cancelled","timed_out"].includes(String(run.conclusion||""))){
+          await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"ساخت، استقرار یا بررسی سلامت نسخه در GitHub Actions ناموفق شد؛ گزارش اجرا را بررسی کنید."]);
+          continue;
+        }
+        if(run.conclusion==="success"){
+          const jobData=await github("/repos/"+ownerRepo+"/actions/runs/"+run.id+"/jobs?per_page=100",{},githubToken);
+          const steps=(jobData.jobs||[]).flatMap((job:any)=>job.steps||[]);
+          const required=["Deploy with rollback","Production health and release check","Verify public HTTPS endpoint"];
+          const deploymentVerified=required.every(name=>steps.some((step:any)=>step.name===name&&step.conclusion==="success"));
+          if(deploymentVerified&&deployed&&String(item.source_commit).trim()===deployed){
+            await query("update platform_update_packages set status='applied',completed_at=coalesce(completed_at,now()),failure_reason=null where id=$1",[item.id]);
+            await fs.unlink(updatePackagePath(item.id)).catch(()=>{});
+          }else{
+            await query("update platform_update_packages set status='failed',completed_at=now(),failure_reason=$2 where id=$1",[item.id,"اجرای Workflow بدون تأیید کامل Release، HTTPS و SHA فعال پایان یافت."]);
+          }
         }
       }
     }catch{}
@@ -417,7 +424,6 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
   const fresh=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
   res.json({items:fresh.rows});
 }));
-
 platformUpdatesRouter.post("/api/platform/packages/:id/install",requireAuth,requirePlatformAdmin,requirePermission("platform:update"),asyncHandler(async(req,res)=>{
   const id=String(req.params.id||"");
   if(!/^[0-9a-f-]{36}$/i.test(id))return res.status(400).json({error:"شناسه بسته معتبر نیست"});
