@@ -26,6 +26,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.3.4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: corepack pnpm install --frozen-lockfile
+
       - name: Validate patch files
         shell: bash
         run: |
@@ -34,6 +48,8 @@ jobs:
           node -e "JSON.parse(require('fs').readFileSync('apps/web/package.json','utf8'))"
           grep -q '127.0.0.1:4000' apps/web/next.config.ts
           grep -q 'output: "standalone"' apps/web/next.config.ts
+          corepack pnpm --filter @naf/api lint
+          corepack pnpm --filter @naf/web lint
 
       - name: Assemble ZIP
         shell: bash
