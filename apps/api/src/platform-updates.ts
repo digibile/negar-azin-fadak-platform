@@ -379,7 +379,7 @@ platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePl
     finalPath=updatePackagePath(id);
     await fs.rename(upload.temp,finalPath);
     const inserted=await query(
-      "insert into platform_update_packages(id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_by) values($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,'uploaded',$13) returning id,version,source_commit,base_commit,description,release_notes,migration_files,sha256,size_bytes,file_count,status,uploaded_at",
+      "insert into platform_update_packages(id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_by) values($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9,$10,$11,$12,'uploaded',$13) returning id,version,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at",
       [id,meta.version,meta.package_name,meta.source_commit,meta.base_commit,meta.description,JSON.stringify(meta.release_notes),JSON.stringify(meta.files),meta.migration_files,upload.sha256,upload.size,Object.keys(meta.files).length,(req as any).user?.id||null]
     );
     res.status(201).json({package:inserted.rows[0],message:"بسته دریافت و ساختار آن بررسی شد؛ هنوز هیچ تغییری روی سامانه نصب نشده است."});
@@ -393,7 +393,7 @@ platformUpdatesRouter.post("/api/platform/packages/upload",requireAuth,requirePl
 
 platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission("platform:update"),asyncHandler(async(_req,res)=>{
   const githubToken=await token();
-  const packages=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
+  const packages=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
   if(githubToken){
     try{
       const deployed=await resolveDeployedSha(githubToken);
@@ -413,7 +413,7 @@ platformUpdatesRouter.get("/api/platform/packages",requireAuth,requirePermission
       }
     }catch{}
   }
-  const fresh=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
+  const fresh=await query("select id,version,package_name,source_commit,base_commit,description,release_notes,file_manifest,migration_files,sha256,size_bytes,file_count,status,uploaded_at,install_requested_at,completed_at,failure_reason from platform_update_packages order by uploaded_at desc limit 30");
   res.json({items:fresh.rows});
 }));
 
