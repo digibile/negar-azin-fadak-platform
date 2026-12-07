@@ -69,3 +69,43 @@ test("refund amount consistency is checked before any external refund request",(
  assert.ok(providerCall>amountGuard);
  assert.ok(creditRestore>amountGuard);
 });
+
+
+test("refund provider calls run outside database transactions with a durable pending operation",()=>{
+ const refundStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/refund"');
+ const cancelStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/cancel"',refundStart);
+ const route=checkoutSource.slice(refundStart,cancelStart);
+ const pendingInsert=route.indexOf("insert into marketplace_refunds(tenant_id,order_id,payment_id,refund_no,amount,reason,status,provider_code,provider_transaction_id,provider_idempotency_key");
+ const providerCall=route.indexOf("provider.refundPayment");
+ const release=route.indexOf("client.release();client=undefined;",pendingInsert);
+ const reacquire=route.indexOf("client=await pool.connect();",providerCall);
+ const phaseTwoBegin=route.indexOf('await client.query("begin")',reacquire);
+ assert.ok(pendingInsert>=0);
+ assert.ok(release>pendingInsert);
+ assert.ok(providerCall>release);
+ assert.ok(reacquire>providerCall);
+ assert.ok(phaseTwoBegin>reacquire);
+});
+
+test("refund retries reuse a stable provider idempotency key and keep uncertain results pending",()=>{
+ const refundStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/refund"');
+ const cancelStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/cancel"',refundStart);
+ const route=checkoutSource.slice(refundStart,cancelStart);
+ assert.ok(route.includes('const providerIdempotencyKey="marketplace-refund-"+payment.rows[0].id'));
+ assert.ok(route.includes('idempotencyKey:providerIdempotencyKey'));
+ assert.ok(route.includes('status="pending"'));
+ assert.ok(route.includes('return res.status(202).json({status:"pending",refundId:refundOperationId'));
+ assert.ok(route.includes('provider_idempotency_key!==providerIdempotencyKey'));
+});
+
+test("refund settlement and ledger changes are deferred until after provider confirmation",()=>{
+ const refundStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/refund"');
+ const cancelStart=checkoutSource.indexOf('checkoutRouter.post("/api/marketplace/orders/:id/cancel"',refundStart);
+ const route=checkoutSource.slice(refundStart,cancelStart);
+ const providerCall=route.indexOf("provider.refundPayment");
+ const settlementMutation=route.indexOf('delete from seller_settlement_items');
+ const refundJournal=route.indexOf("postLedgerEntry(client,{tenantId:t.id,entryNo:\"REF-\"");
+ assert.ok(providerCall>=0);
+ assert.ok(settlementMutation>providerCall);
+ assert.ok(refundJournal>providerCall);
+});
