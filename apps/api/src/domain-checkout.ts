@@ -346,14 +346,37 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
    if(existingRefund.rowCount){await client.query("commit");return res.status(200).json({refund:existingRefund.rows[0],order:{id:order.id,status:"refunded"},idempotent:true});}
   }
   if(!["paid","processing","delivered","returned"].includes(order.status)){await client.query("rollback");return res.status(409).json({error:"فقط سفارش پرداخت‌شده قابل بازگشت وجه است"});}
-  const settlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
+  const settlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount,ss.payable_id from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
+  // A partially paid aggregate payable has no per-order payment allocation yet.
+  // Refuse to refund until that allocation is reconciled; otherwise the payable
+  // and its historical bank receipts would disagree.
+  if(settlementLink.rows.some((linked:any)=>linked.status==="partially_paid")){
+   await client.query("rollback");
+   return res.status(409).json({error:"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص پرداخت‌های آن تسویه را تعیین تکلیف کنید"});
+  }
   for(const linked of settlementLink.rows){
    if(!["pending","approved"].includes(linked.status))continue;
    await client.query("delete from seller_settlement_items where tenant_id=$1 and settlement_id=$2 and order_id=$3",[t.id,linked.id,order.id]);
-   const totals=await client.query("select count(*)::int as item_count,coalesce(sum(si.gross_amount),0) as gross,coalesce(sum(si.commission_amount),0) as commission,coalesce(sum(si.net_amount),0) as net,count(distinct coalesce(nullif(upper(trim(o.currency)),''),'IRR'))::int as currency_count,min(coalesce(nullif(upper(trim(o.currency)),''),'IRR')) as single_currency from seller_settlement_items si join marketplace_orders o on o.id=si.order_id where si.tenant_id=$1 and si.settlement_id=$2",[t.id,linked.id]);
+   const totals=await client.query("select count(*)::int as item_count,coalesce(sum(si.gross_amount),0) as gross,coalesce(sum(si.commission_amount),0) as commission,coalesce(sum(si.net_amount),0) as net,count(distinct coalesce(nullif(upper(trim(o.currency)),''),'IRR'))::int as currency_count,min(coalesce(nullif(upper(trim(o.currency)),''),'IRR')) as single_currency from seller_settlement_items si join marketplace_orders o on o.id=si.order_id and o.tenant_id=si.tenant_id where si.tenant_id=$1 and si.settlement_id=$2",[t.id,linked.id]);
+   const nextNet=Number(totals.rows[0].net)+Number(linked.adjustment_amount||0);
    const nextStatus=totals.rows[0].item_count===0&&Number(linked.adjustment_amount)===0?"reversed":linked.status;
-   await client.query("update seller_settlements set gross_amount=$3,commission_amount=$4,net_amount=$5+$6,status=$7,currency=case when $8::int=1 then $9 else currency end,updated_at=now() where id=$1 and tenant_id=$2",[linked.id,t.id,totals.rows[0].gross,totals.rows[0].commission,totals.rows[0].net,linked.adjustment_amount,nextStatus,totals.rows[0].currency_count,totals.rows[0].single_currency]);
-   await client.query("insert into platform_audit_events(tenant_id,actor_user_id,action,entity_type,entity_id,after_data) values($1,$2,'settlement.order_removed_for_refund','seller_settlement',$3,$4)",[t.id,(req as any).user.id,linked.id,JSON.stringify({orderId:order.id,reason:"refund_before_payout",remainingOrders:totals.rows[0].item_count})]);
+   await client.query("update seller_settlements set gross_amount=$3,commission_amount=$4,net_amount=$5,status=$6,currency=case when $7::int=1 then $8 else currency end,updated_at=now() where id=$1 and tenant_id=$2",[linked.id,t.id,totals.rows[0].gross,totals.rows[0].commission,nextNet,nextStatus,totals.rows[0].currency_count,totals.rows[0].single_currency]);
+   let payableAdjustment:any=null;
+   if(linked.status==="approved"&&linked.payable_id){
+    const payable=(await client.query("select id,original_amount,settled_amount,status from accounting_receivable_payables where id=$1 and tenant_id=$2 for update",[linked.payable_id,t.id])).rows[0];
+    if(!payable||Number(payable.settled_amount)>0||payable.status==="settled"||payable.status==="cancelled"){
+     throw new Error("بدهی مالی تسویه تأییدشده قابل اصلاح خودکار نیست؛ ابتدا مغایرت آن را بررسی کنید");
+    }
+    if(nextStatus==="reversed"||nextNet<=0){
+     await client.query("update accounting_receivable_payables set status='cancelled',updated_at=now() where id=$1 and tenant_id=$2 and settled_amount=0",[linked.payable_id,t.id]);
+     payableAdjustment={payableId:linked.payable_id,previousAmount:Number(payable.original_amount),status:"cancelled"};
+    }else{
+     const adjusted=await client.query("update accounting_receivable_payables set original_amount=$1,updated_at=now() where id=$2 and tenant_id=$3 and settled_amount=0 and status not in ('settled','cancelled') returning id",[nextNet,linked.payable_id,t.id]);
+     if(!adjusted.rowCount)throw new Error("بدهی مالی تسویه فروشنده هم‌زمان تغییر کرده است؛ عملیات بازپرداخت متوقف شد");
+     payableAdjustment={payableId:linked.payable_id,previousAmount:Number(payable.original_amount),newAmount:nextNet};
+    }
+   }
+   await client.query("insert into platform_audit_events(tenant_id,actor_user_id,action,entity_type,entity_id,after_data) values($1,$2,'settlement.order_removed_for_refund','seller_settlement',$3,$4)",[t.id,(req as any).user.id,linked.id,JSON.stringify({orderId:order.id,reason:"refund_before_payout",remainingOrders:totals.rows[0].item_count,previousSettlementStatus:linked.status,nextSettlementStatus:nextStatus,nextNet,payableAdjustment})]);
   }
   const payment=await client.query("select * from marketplace_payments where tenant_id=$1 and order_id=$2 and status='paid' order by paid_at desc nulls last,created_at desc limit 1 for update",[t.id,order.id]);
   if(!payment.rowCount){await client.query("rollback");return res.status(409).json({error:"پرداخت موفق سفارش پیدا نشد"});}
