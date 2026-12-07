@@ -31,7 +31,10 @@ final class Identity {
    $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
    $loginSql=$admin?'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events ORDER BY occurred_at DESC LIMIT 100':'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events WHERE user_id=? ORDER BY occurred_at DESC LIMIT 100';
    $loginQ=$db->prepare($loginSql);$loginQ->execute($admin?[]:[$u['id']]);$logins=$loginQ->fetchAll();
-   Response::json(['users'=>$users,'roles'=>$roles,'groups'=>$groups,'members'=>$members,'permissions'=>$permissions,'grants'=>$grants,'sessions'=>$sessions,'logins'=>$logins,'access'=>['canManageRoles'=>$admin,'canManageUsers'=>$admin,'canViewGlobalAudit'=>$admin]]);
+   $auditSql=$admin?'SELECT id,actor_user_id,tenant_id,action,entity_type,entity_id,metadata,ip_address,created_at FROM audit_events ORDER BY created_at DESC LIMIT 200':'SELECT id,actor_user_id,tenant_id,action,entity_type,entity_id,metadata,ip_address,created_at FROM audit_events WHERE actor_user_id=? ORDER BY created_at DESC LIMIT 100';
+   $auditQ=$db->prepare($auditSql);$auditQ->execute($admin?[]:[$u['id']]);$auditEvents=$auditQ->fetchAll();
+   foreach($auditEvents as &$event){$event['metadata']=json_decode((string)$event['metadata'],true)??[];}unset($event);
+   Response::json(['users'=>$users,'roles'=>$roles,'groups'=>$groups,'members'=>$members,'permissions'=>$permissions,'grants'=>$grants,'sessions'=>$sessions,'logins'=>$logins,'auditEvents'=>$auditEvents,'access'=>['canManageRoles'=>$admin,'canManageUsers'=>$admin,'canViewGlobalAudit'=>$admin]]);
   }
   if($path==='/api/identity/roles'&&$method==='POST'){
    self::guard($r,'identity.roles.manage',true);$b=$r->json();$key=(string)($b['roleKey']??'');$title=trim((string)($b['title']??''));
