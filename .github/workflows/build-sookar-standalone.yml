@@ -245,6 +245,7 @@ jobs:
           '
           chmod 600 deployments/standalone/php-mysql/var/config.php
           php deployments/standalone/php-mysql/tests/tenant-context.php
+          php deployments/standalone/php-mysql/tests/auth-tenant-context.php
       - name: Smoke test health, captcha, password login, session and logout
         shell: bash
         run: |
