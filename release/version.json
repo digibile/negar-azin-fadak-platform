@@ -1,0 +1,13 @@
+{
+  "product":"پلتفرم بیزینس نگار آذین فدک ایران",
+  "version":"0.1.0",
+  "releaseName":"بنیاد نسخه‌بندی و انتشار",
+  "releaseDate":"2026-12-09",
+  "buildId":"repository-bootstrap",
+  "channel":"development",
+  "minimumUpgradeFrom":null,
+  "apiVersion":"0.1.0",
+  "databaseSchemaVersion":"unverified",
+  "supportStatus":"development",
+  "notes":"نسخه 0.1.0 از package.json فعلی مخزن هم‌راستا شده است؛ انتشار پایدار اعلام نشده است."
+}

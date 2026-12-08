@@ -1,0 +1,25 @@
+{
+ "$schema":"https://json-schema.org/draft/2020-12/schema",
+ "title":"Negar Azin Fadak Update Manifest",
+ "type":"object",
+ "additionalProperties":false,
+ "required":["schemaVersion","product","release","compatibility","payload","integrity","rollback"],
+ "properties":{
+  "schemaVersion":{"const":1},
+  "product":{"const":"negar-azin-fadak-platform"},
+  "release":{"type":"object","required":["version","name","date","buildId","channel"],"properties":{
+   "version":{"type":"string","pattern":"^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"},
+   "name":{"type":"string","minLength":1},"date":{"type":"string","format":"date"},"buildId":{"type":"string","minLength":1},
+   "channel":{"enum":["development","beta","stable","security"]}
+  }},
+  "compatibility":{"type":"object","required":["from","minimumApiVersion","databaseSchema","requiredNode","requiredPackageManager"],"properties":{
+   "from":{"type":"array","items":{"type":"string"}},"minimumApiVersion":{"type":"string"},
+   "databaseSchema":{"type":"object","required":["from","to"],"properties":{"from":{"type":["string","null"]},"to":{"type":["string","null"]}}},
+   "requiredNode":{"type":"string"},"requiredPackageManager":{"type":"string"}
+  }},
+  "payload":{"type":"object","required":["files","delete","migrations"],"properties":{"files":{"type":"array","items":{"type":"string"}},"delete":{"type":"array","items":{"type":"string"}},"migrations":{"type":"array","items":{"type":"string"}}}},
+  "integrity":{"type":"object","required":["algorithm","checksumsFile","signatureRequired"],"properties":{"algorithm":{"const":"sha256"},"checksumsFile":{"const":"checksums.txt"},"signatureRequired":{"type":"boolean"}}},
+  "rollback":{"type":"object","required":["codeRollback","databaseRollback","automaticDatabaseDownMigrationsAllowed"],"properties":{"codeRollback":{"type":"string"},"databaseRollback":{"type":"string"},"automaticDatabaseDownMigrationsAllowed":{"const":false}}},
+  "releaseNotes":{"type":"string"}
+ }
+}

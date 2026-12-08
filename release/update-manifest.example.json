@@ -1,0 +1,10 @@
+{
+  "schemaVersion":1,
+  "product":"negar-azin-fadak-platform",
+  "release":{"version":"0.1.1","name":"نمونه بسته اصلاحی","date":"2026-12-09","buildId":"example-only","channel":"development"},
+  "compatibility":{"from":[">=0.1.0 <0.2.0"],"minimumApiVersion":"0.1.0","databaseSchema":{"from":null,"to":null},"requiredNode":">=22","requiredPackageManager":"pnpm@12.3.4"},
+  "payload":{"files":[],"delete":[],"migrations":[]},
+  "integrity":{"algorithm":"sha256","checksumsFile":"checksums.txt","signatureRequired":false},
+  "rollback":{"codeRollback":"restore-previous-release","databaseRollback":"restore-verified-pre-upgrade-backup","automaticDatabaseDownMigrationsAllowed":false},
+  "releaseNotes":"این Manifest فقط نمونه قرارداد است و برای ارتقای واقعی قابل استفاده نیست."
+}
