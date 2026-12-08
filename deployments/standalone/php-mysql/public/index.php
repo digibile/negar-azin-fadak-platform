@@ -84,6 +84,7 @@ $path = $request->path();
 $method = $request->method();
 
 try {
+    if (Menu::dispatch($request, $path, $method)) { exit; }
     if (Identity::dispatch($request, $path, $method)) { exit; }
     if (Otp::dispatch($request, $path, $method)) { exit; }
     if ($method === 'GET' && $path === '/health') {
