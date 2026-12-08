@@ -273,7 +273,8 @@ jobs:
           curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/auditor-captcha.json
           AUDITOR_TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); echo $d["challenge"];')"
           AUDITOR_ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
-          curl -fsS -c /tmp/auditor-cookies.txt -H 'Content-Type: application/json' -d "{\\"email\\":\\"auditor@example.invalid\\",\\"password\\":\\"Auditor-only-password-123\\",\\"humanCheck\\":\\"$AUDITOR_TOKEN\\",\\"humanAnswer\\":\\"$AUDITOR_ANSWER\\"}" http://127.0.0.1:8088/api/auth/login >/tmp/auditor-login.json
+          AUDITOR_PAYLOAD="$(AUDITOR_TOKEN="$AUDITOR_TOKEN" AUDITOR_ANSWER="$AUDITOR_ANSWER" php -r 'echo json_encode(["email"=>"auditor@example.invalid","password"=>"Auditor-only-password-123","humanCheck"=>getenv("AUDITOR_TOKEN"),"humanAnswer"=>getenv("AUDITOR_ANSWER")], JSON_UNESCAPED_SLASHES);')"
+          curl -fsS -c /tmp/auditor-cookies.txt -H 'Content-Type: application/json' -d "$AUDITOR_PAYLOAD" http://127.0.0.1:8088/api/auth/login >/tmp/auditor-login.json
           curl -fsS -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/identity/overview >/tmp/auditor-overview.json
           php -r '
             $d=json_decode(file_get_contents("/tmp/auditor-overview.json"),true);
