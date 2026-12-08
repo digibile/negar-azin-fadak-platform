@@ -16,6 +16,11 @@ use Sookar\Security\Organization;
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
 if ($request->method() === 'GET' && $pathForUi === '/') {
+    if (Auth::user()) {
+        header('Content-Type: text/html; charset=utf-8');
+        readfile(__DIR__ . '/dashboard.html');
+        exit;
+    }
     header('Content-Type: text/html; charset=utf-8');
     echo <<<'HTML'
 <!doctype html>
@@ -63,7 +68,7 @@ $('refresh').addEventListener('click',refreshPasswordCaptcha);
 $('otpRefresh').addEventListener('click',refreshOtpCaptcha);
 $('login').addEventListener('submit',async e=>{
   e.preventDefault();$('message').textContent='در حال بررسی...';
-  try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value,password:$('password').value,humanCheck:passwordChallenge,humanAnswer:$('answer').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'ورود انجام نشد');$('message').style.color='#067647';$('message').textContent='ورود موفق: '+d.user.name+' | نشست امن فعال شد';$('password').value='';await refreshPasswordCaptcha();}
+  try{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('email').value,password:$('password').value,humanCheck:passwordChallenge,humanAnswer:$('answer').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'ورود انجام نشد');$('message').style.color='#067647';$('message').textContent='ورود موفق؛ در حال انتقال به مرکز مدیریت...';$('password').value='';location.href='/';}
   catch(e){$('message').style.color='#b42318';$('message').textContent=e.message;await refreshPasswordCaptcha();}
 });
 $('sendOtp').addEventListener('click',async()=>{
@@ -73,7 +78,7 @@ $('sendOtp').addEventListener('click',async()=>{
 });
 $('verifyOtp').addEventListener('click',async()=>{
   $('otpMessage').style.color='#475467';$('otpMessage').textContent='در حال بررسی کد...';
-  try{const r=await fetch('/api/auth/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:$('phone').value,code:$('otpCode').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'تأیید کد انجام نشد');$('otpMessage').style.color='#067647';$('otpMessage').textContent='ورود پیامکی موفق بود؛ نشست امن فعال شد.';$('otpCode').value='';}
+  try{const r=await fetch('/api/auth/otp/verify',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:$('phone').value,code:$('otpCode').value})});const d=await r.json();if(!r.ok)throw Error(d.error||'تأیید کد انجام نشد');$('otpMessage').style.color='#067647';$('otpMessage').textContent='ورود پیامکی موفق؛ در حال انتقال به مرکز مدیریت...';$('otpCode').value='';location.href='/';}
   catch(e){$('otpMessage').style.color='#b42318';$('otpMessage').textContent=e.message;}
 });
 refreshPasswordCaptcha();
