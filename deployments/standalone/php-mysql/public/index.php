@@ -10,7 +10,6 @@ use Sookar\Security\Captcha;
 use Sookar\Database\Database;
 use Sookar\Security\Identity;
 use Sookar\Security\Otp;
-use Sookar\Security\TenantContext;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
@@ -102,10 +101,8 @@ try {
         if (!Captcha::verify((string)($body['humanCheck'] ?? ''), (string)($body['humanAnswer'] ?? ''))) {
             Response::json(['error' => 'کد امنیتی نادرست یا منقضی شده است'], 400);
         }
-        $user = Auth::login((string)($body['email'] ?? ''), (string)($body['password'] ?? ''));
+        $user = Auth::login((string)($body['email'] ?? ''), (string)($body['password'] ?? ''), $request);
         if (!$user) Response::json(['error' => 'اطلاعات ورود صحیح نیست'], 401);
-        Auth::setTenantContext(TenantContext::resolve($request, $user));
-        $user = Auth::user() ?? $user;
         Response::json(['user' => $user, 'csrfToken' => Auth::csrfToken()]);
     }
     if ($method === 'POST' && $path === '/api/auth/logout') {
