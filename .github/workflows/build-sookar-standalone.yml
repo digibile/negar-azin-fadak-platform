@@ -243,16 +243,16 @@ jobs:
           php deployments/standalone/php-mysql/tests/tenant-context.php
           php deployments/standalone/php-mysql/tests/auth-tenant-context.php
           mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar <<'SQL'
+          SET @accounting_test_tenant=(SELECT id FROM tenants WHERE status='active' ORDER BY created_at,id LIMIT 1);
           INSERT INTO accounting_books(id,tenant_id,code,title,book_mode,currency,fiscal_year,is_default,status)
-          SELECT UUID(),ut.tenant_id,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
-          FROM user_tenants ut JOIN users u ON u.id=ut.user_id
-          WHERE u.email='ci-admin@example.invalid' AND ut.is_default=1;
+          SELECT UUID(),@accounting_test_tenant,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
+          WHERE @accounting_test_tenant IS NOT NULL;
           INSERT INTO accounting_fiscal_periods(id,tenant_id,book_id,code,title,starts_on,ends_on,status)
           SELECT UUID(),b.tenant_id,b.id,CAST(YEAR(UTC_DATE()) AS CHAR),CONCAT('دوره مالی ',YEAR(UTC_DATE())),
                  MAKEDATE(YEAR(UTC_DATE()),1),
                  DATE_SUB(DATE_ADD(MAKEDATE(YEAR(UTC_DATE()),1),INTERVAL 1 YEAR),INTERVAL 1 DAY),'open'
           FROM accounting_books b
-          WHERE b.code='main' AND b.tenant_id=(SELECT ut.tenant_id FROM user_tenants ut JOIN users u ON u.id=ut.user_id WHERE u.email='ci-admin@example.invalid' AND ut.is_default=1 LIMIT 1);
+          WHERE b.code='main' AND b.tenant_id=@accounting_test_tenant;
           SQL
       - name: Smoke test health, captcha, password login, session and logout
         env:
@@ -361,7 +361,7 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
           BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
           PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
-          test -n "$BOOK_ID" && test -n "$PERIOD_ID"
+          if [ -z "$BOOK_ID" ] || [ -z "$PERIOD_ID" ]; then echo "Missing default accounting book or open period"; cat /tmp/accounting-overview.json; exit 1; fi
           echo ACCOUNTING_DEFAULT_BOOK_AND_PERIOD_OK
           CASH_STATUS="$(curl -sS -o /tmp/account-cash.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -d "{\"code\":\"ci-cash\",\"name\":\"حساب نقدی آزمون\",\"accountType\":\"asset\",\"accountMode\":\"hybrid\",\"bookId\":\"$BOOK_ID\"}" \
