@@ -10,6 +10,13 @@ $lock = $root . '/var/installed.lock';
 $configPath = $root . '/var/config.php';
 $error = '';
 $done = false;
+$installMutex = null;
+
+// Installer credentials must never be submitted over plain HTTP.
+$isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
+if (!$isHttps && strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) !== 'https') {
+    page('اتصال امن لازم است', '<h1>اتصال امن لازم است</h1><p>برای جلوگیری از افشای گذرواژه پایگاه داده و مدیر، نصب فقط از طریق HTTPS انجام می‌شود.</p>');
+}
 
 function h(string $value): string { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function page(string $title, string $body): never {
@@ -27,6 +34,10 @@ if (empty($_SESSION['install_token'])) $_SESSION['install_token'] = bin2hex(rand
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         if (!hash_equals((string)$_SESSION['install_token'], (string)($_POST['token'] ?? ''))) throw new RuntimeException('درخواست نصب معتبر نیست؛ صفحه را تازه‌سازی کنید.');
+        if (!is_dir($root.'/var') && !mkdir($root.'/var', 0750, true)) throw new RuntimeException('ساخت پوشه var ممکن نیست.');
+        $installMutex = fopen($root.'/var/installing.lock', 'c');
+        if ($installMutex === false || !flock($installMutex, LOCK_EX | LOCK_NB)) throw new RuntimeException('فرایند نصب دیگری در حال اجرا است؛ چند لحظه بعد دوباره تلاش کنید.');
+        if (is_file($lock) || is_file($configPath)) throw new RuntimeException('این سامانه قبلاً نصب شده و نصب مجدد مسدود است.');
         $host = trim((string)($_POST['db_host'] ?? ''));
         $port = (int)($_POST['db_port'] ?? 3306);
         $name = trim((string)($_POST['db_name'] ?? ''));
@@ -42,8 +53,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (strlen($adminPass) < 12) throw new RuntimeException('گذرواژه مدیر باید حداقل ۱۲ نویسه باشد.');
         if (strlen($adminName) < 2) throw new RuntimeException('نام مدیر معتبر نیست.');
         if (!extension_loaded('pdo_mysql')) throw new RuntimeException('افزونه PDO MySQL روی هاست فعال نیست.');
-        if (!is_dir($root.'/var') && !mkdir($root.'/var', 0750, true)) throw new RuntimeException('ساخت پوشه var ممکن نیست.');
-
         $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
         $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false]);
         $sql = file_get_contents($root.'/database/install.sql');
@@ -76,7 +85,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         chmod($lock, 0640);
         $done = true;
         unset($pass, $adminPass);
+        if (is_resource($installMutex)) { flock($installMutex, LOCK_UN); fclose($installMutex); $installMutex = null; }
+        @unlink($root.'/var/installing.lock');
     } catch (Throwable $e) {
+        if (is_resource($installMutex)) { flock($installMutex, LOCK_UN); fclose($installMutex); $installMutex = null; }
         error_log('[sookar-installer] ' . $e::class . ': ' . $e->getMessage());
         $error = $e instanceof PDOException
             ? 'اتصال یا ساخت پایگاه داده ناموفق بود. میزبان، نام دیتابیس، کاربر و دسترسی‌ها را بررسی کنید.'
