@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>مرکز مدیریت نگار آذین فدک</title>
+<style>
+:root{font-family:Tahoma,Arial,sans-serif;color:#182230;background:#f4f6f9;font-synthesis:none}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}.top{height:72px;background:#fff;border-bottom:1px solid #e4e9ef;display:flex;align-items:center;justify-content:space-between;padding:0 26px;position:sticky;top:0;z-index:5}.brand{display:flex;align-items:center;gap:12px}.mark{width:38px;height:38px;border-radius:12px;background:#0f766e;color:#fff;display:grid;place-items:center;font-weight:900}.brand strong{display:block;font-size:16px}.brand small{color:#667085}.top-actions{display:flex;align-items:center;gap:14px;color:#475467}.btn{border:1px solid #d0d5dd;background:#fff;color:#344054;border-radius:9px;padding:9px 13px;font:inherit;cursor:pointer}.btn.primary{background:#0f766e;border-color:#0f766e;color:#fff}.shell{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:calc(100vh - 72px)}aside{background:#fff;border-left:1px solid #e4e9ef;padding:18px 14px;overflow:auto}.nav-caption{font-size:11px;color:#98a2b3;font-weight:700;padding:8px 12px}.nav-item{width:100%;display:flex;align-items:center;gap:9px;text-align:right;border:0;background:transparent;border-radius:9px;padding:10px 12px;color:#475467;font:inherit;cursor:pointer;margin:2px 0}.nav-item:hover,.nav-item.active{background:#eaf5f3;color:#0f766e}.nav-child{padding-right:22px;font-size:13px}.workspace{padding:28px;min-width:0}.page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}.page-head h1{font-size:22px;margin:0 0 7px}.muted{color:#667085;font-size:13px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:22px}.card,.panel{background:#fff;border:1px solid #e4e9ef;border-radius:14px;padding:18px}.card small{color:#667085}.card strong{display:block;font-size:25px;margin-top:8px}.panel{margin-bottom:18px}.panel h2{font-size:16px;margin:0 0 16px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:500px}th,td{text-align:right;padding:12px;border-bottom:1px solid #edf0f3;font-size:13px}th{color:#667085;font-weight:700;background:#fafbfc}.form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}label{display:block;font-size:12px;color:#475467;margin-bottom:6px}input,select{width:100%;border:1px solid #d0d5dd;border-radius:9px;padding:11px;font:inherit;background:#fff}.status{display:inline-flex;border-radius:99px;background:#ecfdf3;color:#027a48;padding:3px 9px;font-size:11px}.empty{padding:25px;text-align:center;color:#667085}.notice{padding:12px;border-radius:9px;background:#eff8ff;color:#175cd3;margin-bottom:14px;font-size:13px}.error{background:#fef3f2;color:#b42318}.list{display:grid;gap:8px}.list-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid #edf0f3;border-radius:10px;padding:12px}.list-row small{display:block;color:#667085;margin-top:4px}.mobile-menu{display:none}
+@media(max-width:900px){.shell{grid-template-columns:220px minmax(0,1fr)}.workspace{padding:20px}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.top{padding:0 14px}.top-actions span{display:none}.shell{display:block}aside{display:none;border:0;border-bottom:1px solid #e4e9ef}.aside-open aside{display:block}.workspace{padding:16px}.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.card{padding:13px}.form-grid{grid-template-columns:1fr}.mobile-menu{display:inline-flex}.brand small{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><div class="mark">ن</div><div><strong>مرکز مدیریت نگار آذین فدک</strong><small>سامانه یکپارچه مدیریت کسب‌وکار</small></div></div>
+  <div class="top-actions"><button class="btn mobile-menu" id="toggleMenu">منو</button><span id="userLabel">در حال بارگذاری...</span><button class="btn" id="logout">خروج امن</button></div>
+</header>
+<div class="shell" id="shell">
+  <aside><div class="nav-caption">منوی مرکزی سازمان</div><nav id="navigation"><div class="empty">در حال دریافت منو...</div></nav></aside>
+  <main class="workspace" id="workspace"><div class="empty">در حال دریافت اطلاعات سامانه...</div></main>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let csrfToken='',currentUser=null,menuItems=[],organizationData={organizations:[],entities:[],centers:[],ownership:[],settings:[]},activeKey='01-dashboard';
+const node=(tag,cls='',value='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined&&value!==null)n.textContent=String(value);return n;};
+async function api(url,options={}){
+  const headers={'Accept':'application/json',...(options.headers||{})};
+  if(options.body)headers['Content-Type']='application/json';
+  if(options.method&&options.method!=='GET'&&csrfToken)headers['X-CSRF-Token']=csrfToken;
+  const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...options,headers});
+  const data=await response.json().catch(()=>({}));
+  if(response.status===401){location.reload();throw new Error('نشست شما پایان یافته است.');}
+  if(!response.ok)throw new Error(data.error||'درخواست انجام نشد.');
+  return data;
+}
+function showError(error){const box=node('div','notice error',error.message||error);$('workspace').prepend(box);}
+function pageHeader(title,description){const h=node('div','page-head');const l=node('div');l.append(node('h1','',title),node('div','muted',''));l.lastChild.textContent=description||'';h.append(l);return h;}
+function renderNavigation(items,parent,level=0){
+  for(const item of items||[]){
+    const button=node('button','nav-item'+(level?' nav-child':'')+(item.menu_key===activeKey?' active':''),item.title);
+    button.type='button';button.addEventListener('click',()=>{activeKey=item.menu_key;renderNavigationRoot();openMenu(item);$('shell').classList.remove('aside-open');});
+    parent.append(button);
+    if(item.child_items?.length)renderNavigation(item.child_items,parent,level+1);
+  }
+}
+function renderNavigationRoot(){const nav=$('navigation');nav.replaceChildren();renderNavigation(menuItems,nav);}
+function renderCards(data){
+  const cards=node('section','cards');
+  const values=[['سازمان‌ها',data.organizations?.length||0],['واحدها و شعب',data.entities?.length||0],['مراکز مدیریتی',data.centers?.length||0],['روابط مالکیت',data.ownership?.length||0]];
+  for(const [label,value] of values){const c=node('div','card');c.append(node('small','',label),node('strong','',value));cards.append(c);}
+  return cards;
+}
+function renderOverview(){
+  const root=$('workspace');root.replaceChildren(pageHeader('نمای کلی سامانه','خلاصه داده‌های واقعی محدوده سازمانی فعال.'),renderCards(organizationData));
+  const panel=node('section','panel');panel.append(node('h2','','اطلاعات سازمان اصلی'));
+  const org=organizationData.organizations?.[0];
+  if(org){const p=node('p','',org.name+' | '+org.code);panel.append(p,node('span','status',org.status==='active'?'فعال':org.status));}
+  else panel.append(node('div','empty','هنوز سازمانی در این محدوده ثبت نشده است.'));
+  root.append(panel);
+}
+function renderOrganizations(){
+  const root=$('workspace');root.replaceChildren(pageHeader('سازمان‌ها و ساختار سازمانی','مدیریت سازمان‌ها، شرکت‌ها، واحدها و شعب در محدوده فعال.'));
+  const form=node('section','panel');form.append(node('h2','','ثبت سازمان جدید'));
+  const grid=node('form','form-grid');grid.id='organizationForm';
+  const fields=[['code','کد سازمان','text'],['name','نام سازمان','text']];
+  for(const [name,label,type] of fields){const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);grid.append(wrap);}
+  const typeWrap=node('div');typeWrap.append(node('label','','نوع سازمان'));const select=node('select');select.name='organizationType';for(const [v,t] of [['company','شرکت'],['holding','هلدینگ'],['branch','شعبه']]){const o=node('option','',t);o.value=v;select.append(o);}typeWrap.append(select);grid.append(typeWrap);
+  const submit=node('button','btn primary','ثبت سازمان');submit.type='submit';grid.append(submit);
+  grid.addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(grid);try{await api('/api/organization/organizations',{method:'POST',body:JSON.stringify(Object.fromEntries(fd))});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
+  form.append(grid);root.append(form);
+  const list=node('section','panel');list.append(node('h2','','فهرست سازمان‌ها'));
+  if(!organizationData.organizations?.length)list.append(node('div','empty','سازمانی ثبت نشده است.'));
+  else {const tableWrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const h of ['کد','نام','نوع','وضعیت','عملیات'])hr.append(node('th','',h));thead.append(hr);table.append(thead);const body=node('tbody');
+    for(const org of organizationData.organizations){const tr=node('tr');for(const value of [org.code,org.name,org.organization_type,org.status])tr.append(node('td','',value));const td=node('td');const del=node('button','btn','حذف');del.addEventListener('click',async()=>{if(!confirm('این سازمان حذف شود؟'))return;try{await api('/api/organization/organizations/'+encodeURIComponent(org.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});td.append(del);tr.append(td);body.append(tr);}table.append(body);tableWrap.append(table);list.append(tableWrap);}
+  root.append(list);
+}
+async function renderIdentity(){
+  const root=$('workspace');root.replaceChildren(pageHeader('کاربران و دسترسی‌ها','اطلاعات هویت و نقش‌ها از پایگاه داده خوانده می‌شود.'));
+  try{const data=await api('/api/identity/overview');const panel=node('section','panel');panel.append(node('h2','','کاربران'));const wrap=node('div','table-wrap'),table=node('table'),head=node('tr');for(const t of ['نام','ایمیل','نقش','وضعیت'])head.append(node('th','',t));const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');for(const user of data.users||[]){const tr=node('tr');for(const v of [user.full_name,user.email,user.role,user.status])tr.append(node('td','',v));body.append(tr);}table.append(body);wrap.append(table);panel.append(wrap);root.append(panel);const roles=node('section','panel');roles.append(node('h2','','نقش‌های تعریف‌شده'));for(const role of data.roles||[])roles.append(node('div','list-row',''+role.title+' ('+role.role_key+')'));root.append(roles);}catch(err){showError(err);}
+}
+async function renderMenuBuilder(){
+  const root=$('workspace');root.replaceChildren(pageHeader('مدیریت منوها','تعریف و نگهداری ساختار منوی مرکزی سازمان.'));
+  try{const data=await api('/api/platform/modules/15-menu-builder/records');const list=node('section','panel');list.append(node('h2','','آیتم‌های منو'));
+    for(const item of data.items||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.title),node('small','',item.data?.['menu-code']+' | '+item.data?.route));row.append(info);if(!String(item.data?.['menu-code']||'').match(/^(0[1-9]|1[0-9]|20)-/)){const del=node('button','btn','حذف');del.addEventListener('click',async()=>{try{await api('/api/platform/modules/15-menu-builder/records/'+item.id,{method:'DELETE'});renderMenuBuilder();}catch(err){showError(err);}});row.append(del);}list.append(row);}root.append(list);
+  }catch(err){showError(err);}
+}
+function openMenu(item){
+  if(item.menu_key==='01-dashboard'){renderOverview();return;}
+  if(item.menu_key==='02-organizations'){renderOrganizations();return;}
+  if(item.menu_key==='03-users-access'){renderIdentity();return;}
+  if(item.menu_key==='15-menu-builder'){renderMenuBuilder();return;}
+  const root=$('workspace');root.replaceChildren(pageHeader(item.title,'مسیر: '+(item.path||'')),node('div','notice','برای جلوگیری از نمایش اطلاعات ساختگی، این پنل تا اتصال و آزمون API عملیاتی آن داده نمایشی نشان نمی‌دهد.'));
+}
+async function refreshOrganizations(){organizationData=await api('/api/organization/overview');}
+async function start(){
+  try{
+    const me=await api('/api/auth/me');currentUser=me.user;csrfToken=me.csrfToken||'';$('userLabel').textContent=currentUser?.name||currentUser?.email||'کاربر';
+    const [menu,org]=await Promise.all([api('/api/dashboard/menu-tree?panel=admin'),api('/api/organization/overview')]);
+    menuItems=menu.items||[];organizationData=org;renderNavigationRoot();renderOverview();
+  }catch(err){$('workspace').replaceChildren(node('div','notice error',err.message||'بارگذاری سامانه ناموفق بود.'));}
+}
+$('logout').addEventListener('click',async()=>{try{await api('/api/auth/logout',{method:'POST'});}finally{location.reload();}});
+$('toggleMenu').addEventListener('click',()=>$('shell').classList.toggle('aside-open'));
+start();
+</script>
+</body></html>
