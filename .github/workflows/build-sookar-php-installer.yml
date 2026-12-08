@@ -1,0 +1,66 @@
+name: Build Sookar PHP/MySQL browser installer
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "deployments/standalone/php-mysql/**"
+      - ".github/workflows/build-sookar-php-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sookar-php-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Package PHP/MySQL with root install.php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PHP source and browser installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y php-cli php-mysql
+          find deployments/standalone/php-mysql -type f -name '*.php' -print0 | while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+          test -s deployments/standalone/php-mysql/install.php
+          test -s deployments/standalone/php-mysql/database/install.sql
+          test -s deployments/standalone/php-mysql/public/index.php
+          grep -q "\$root = __DIR__" deployments/standalone/php-mysql/install.php
+      - name: Assemble browser-upload ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(cat deployments/standalone/php-mysql/VERSION)"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          STAGE="$RUNNER_TEMP/sookar-php-mysql"
+          mkdir -p "$STAGE" dist
+          cp -a deployments/standalone/php-mysql/. "$STAGE/"
+          rm -rf "$STAGE/var" "$STAGE/tests"
+          test -f "$STAGE/install.php"
+          test -f "$STAGE/database/install.sql"
+          test -f "$STAGE/public/index.php"
+          (cd "$STAGE" && zip -qr "$GITHUB_WORKSPACE/dist/sookar-php-mysql-$VERSION-$SHORT_SHA.zip" .)
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          unzip -t *.zip
+          unzip -Z1 *.zip | grep -qx 'install.php'
+          unzip -Z1 *.zip | grep -qx 'database/install.sql'
+          unzip -Z1 *.zip | grep -qx 'public/index.php'
+      - name: Upload PHP/MySQL browser installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-php-mysql-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
