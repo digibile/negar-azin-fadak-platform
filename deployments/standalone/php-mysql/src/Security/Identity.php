@@ -12,6 +12,12 @@ final class Identity {
   if(($adminOnly&&!self::admin($u))||(!self::admin($u)&&!self::allowed($u,$permission))) Response::json(['error'=>'دسترسی کافی نیست'],403);
   return $u;
  }
+ private static function sameTenantUser(array $actor,string $targetUserId): bool {
+  $tenantId=(string)($actor['tenantId']??'');
+  if($tenantId==='')return false;
+  $q=Database::connection()->prepare('SELECT 1 FROM user_tenants WHERE user_id=? AND tenant_id=? LIMIT 1');
+  $q->execute([$targetUserId,$tenantId]);return (bool)$q->fetchColumn();
+ }
  private static function allowed(array $u,string $p): bool {
   $q=Database::connection()->prepare('SELECT 1 FROM identity_role_permissions WHERE role_key=? AND permission_key=? AND granted=1 LIMIT 1');$q->execute([$u['role'],$p]);return (bool)$q->fetchColumn();
  }
@@ -67,6 +73,7 @@ final class Identity {
   }
   if(preg_match('#^/api/identity/users/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$#iD',$path,$m)&&$method==='PATCH'){
    $actor=self::guard($r,'identity.users.write');$b=$r->json();$sets=[];$args=[];
+   if(!self::admin($actor)&&!self::sameTenantUser($actor,$m[1]))Response::json(['error'=>'کاربر در سازمان فعال شما نیست'],404);
    if(isset($b['fullName'])){$name=trim((string)$b['fullName']);if($name==='')Response::json(['error'=>'نام کاربر معتبر نیست'],400);$sets[]='full_name=?';$args[]=$name;}
    if(!self::admin($actor)&&(isset($b['role'])||isset($b['status'])))Response::json(['error'=>'تغییر نقش یا وضعیت فقط برای مدیر سامانه مجاز است'],403);
    if(isset($b['role'])){$q=$db->prepare('SELECT 1 FROM identity_roles WHERE role_key=? AND is_active=1');$q->execute([(string)$b['role']]);if(!$q->fetchColumn())Response::json(['error'=>'نقش معتبر نیست'],400);$sets[]='role=?';$args[]=$b['role'];}
@@ -88,6 +95,8 @@ final class Identity {
    self::guard($r,'identity.users.write');$userId=(string)($r->json()['userId']??'');
    if(!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',$userId))Response::json(['error'=>'شناسه کاربر معتبر نیست'],400);
    $q=$db->prepare('SELECT id FROM identity_groups WHERE id=? AND is_active=1');$q->execute([(int)$m[1]]);if(!$q->fetch())Response::json(['error'=>'گروه فعال پیدا نشد'],404);
+   $actor=Auth::user()??[];
+   if(!self::admin($actor)&&!self::sameTenantUser($actor,$userId))Response::json(['error'=>'کاربر در سازمان فعال شما نیست'],404);
    $q=$db->prepare('SELECT id FROM users WHERE id=?');$q->execute([$userId]);if(!$q->fetch())Response::json(['error'=>'کاربر پیدا نشد'],404);
    $q=$db->prepare('INSERT IGNORE INTO identity_group_members(group_id,user_id) VALUES(?,?)');$q->execute([(int)$m[1],$userId]);
    if($q->rowCount()>0)Audit::record(self::user(),'identity.group.member_added','group',(string)$m[1],['userId'=>$userId]);
