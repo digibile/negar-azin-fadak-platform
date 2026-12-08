@@ -274,6 +274,10 @@ jobs:
           BAD_LOGIN="$(curl -sS -o /tmp/bad-login.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -d '{"email":"ci-admin@example.invalid","password":"wrong-password","humanCheck":"'"$BAD_TOKEN"'","humanAnswer":"'"$BAD_ANSWER"'"}' http://127.0.0.1:8088/api/auth/login)"
           test "$BAD_LOGIN" = "401"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/ > /tmp/sookar-dashboard.html
+          grep -q 'مرکز مدیریت نگار آذین فدک' /tmp/sookar-dashboard.html
+          grep -q '/api/dashboard/menu-tree' /tmp/sookar-dashboard.html
+          echo "PHP_AUTHENTICATED_DASHBOARD_ROUTE_OK"
           grep -q '"canManageRoles":true' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/dashboard/menu-tree?panel=admin' > /tmp/menu-tree.json
           php -r '
