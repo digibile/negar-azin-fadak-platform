@@ -10,6 +10,7 @@ use Sookar\Security\Captcha;
 use Sookar\Database\Database;
 use Sookar\Security\Identity;
 use Sookar\Security\Otp;
+use Sookar\Security\Menu;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
