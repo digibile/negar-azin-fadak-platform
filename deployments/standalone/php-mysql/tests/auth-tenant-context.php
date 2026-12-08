@@ -16,6 +16,7 @@ $uuid = static function (): string {
 };
 
 $userId = $uuid();
+$otherUserId = $uuid();
 $tenantA = $uuid();
 $tenantB = $uuid();
 $email = 'tenant-login-' . bin2hex(random_bytes(5)) . '@example.invalid';
@@ -30,6 +31,9 @@ try {
         ->execute([$tenantB, 'login-b-' . bin2hex(random_bytes(4)), 'Login Tenant B']);
     $db->prepare('INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)')
         ->execute([$userId, $tenantA]);
+    $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)")
+        ->execute([$otherUserId, 'tenant-other-' . bin2hex(random_bytes(5)) . '@example.invalid', password_hash('Other-user-test-123', PASSWORD_DEFAULT), 'Other Tenant User', 'viewer', 'active']);
+    $db->prepare('INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)')->execute([$otherUserId, $tenantB]);
 
     $_SERVER['HTTP_X_TENANT_ID'] = $tenantA;
     $request = Request::fromGlobals();
@@ -49,6 +53,10 @@ try {
         throw new RuntimeException('Database session tenant attribution is missing.');
     }
 
+    $method = new ReflectionMethod(Sookar\\Security\\Identity::class, 'sameTenantUser');
+    if ($method->invoke(null, $authenticated, $otherUserId) !== false) throw new RuntimeException('Cross-tenant user mutation guard accepted another tenant user.');
+    if ($method->invoke(null, $authenticated, $userId) !== true) throw new RuntimeException('Same-tenant user mutation guard rejected a tenant member.');
+
     $_SERVER['HTTP_X_TENANT_ID'] = $tenantB;
     if (Sookar\Security\TenantContext::resolve(Request::fromGlobals(), ['id' => $userId, 'role' => 'viewer']) !== null) {
         throw new RuntimeException('Cross-tenant selection was not rejected.');
@@ -63,6 +71,6 @@ try {
     Auth::logout();
     echo "PHP_AUTH_TENANT_CONTEXT_OK\n";
 } finally {
-    $db->prepare('DELETE FROM users WHERE id=?')->execute([$userId]);
+    $db->prepare('DELETE FROM users WHERE id IN (?,?)')->execute([$userId, $otherUserId]);
     $db->prepare('DELETE FROM tenants WHERE id IN (?,?)')->execute([$tenantA, $tenantB]);
 }
