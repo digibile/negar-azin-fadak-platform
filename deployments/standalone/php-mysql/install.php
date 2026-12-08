@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 if ($done) {
-    page('نصب سوکار کامل شد', '<h1>نصب سوکار نسل دوم انجام شد</h1><div class="notice success">پایگاه داده ساخته شد، مدیر اصلی ثبت شد و قفل نصب فعال شد.</div><p>برای امنیت، فایل <strong>install.php</strong> را حذف کنید و دسترسی پوشه <strong>var</strong> را محدود نگه دارید.</p><p><a href="public/">ورود به سامانه</a></p>');
+    page('نصب سوکار کامل شد', '<h1>نصب سوکار نسل دوم انجام شد</h1><div class="notice success">پایگاه داده ساخته شد، مدیر اصلی ثبت شد و قفل نصب فعال شد.</div><p>برای امنیت، فایل <strong>install.php</strong> را حذف کنید و دسترسی پوشه <strong>var</strong> را محدود نگه دارید.</p><p><a href="/">ورود به سامانه</a></p>');
 }
 $alert = $error !== '' ? '<div class="notice error">'.h($error).'</div>' : '';
 page('نصب آسان سوکار 2.0.0', '<h1>نصب آسان سوکار</h1><p class="muted">نسخه مستقل 2.0.0 برای PHP و MySQL. نیازی به Node.js یا Docker نیست.</p>'.$alert.'
