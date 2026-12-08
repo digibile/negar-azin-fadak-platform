@@ -584,7 +584,7 @@ jobs:
           const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(x => x[1]).filter(x => x.trim());
           if (!scripts.length) throw new Error("PHP dashboard has no application script.");
           for (const source of scripts) new Function(source);
-          for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/accounting-finance/overview", "/api/security/overview", "/api/master-data/overview", "/api/auth/logout"]) {
+          for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/accounting-finance/overview", "/api/security/overview", "/api/master-data/overview", "/api/customer-360/overview", "/api/auth/logout"]) {
             if (!html.includes(required)) throw new Error("PHP dashboard API binding missing: " + required);
           }
           if (html.includes("Number(d.amount)") || !html.includes("String(d.amount||'').trim()") ||
