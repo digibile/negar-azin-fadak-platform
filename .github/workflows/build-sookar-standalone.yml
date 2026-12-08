@@ -243,16 +243,14 @@ jobs:
           php deployments/standalone/php-mysql/tests/tenant-context.php
           php deployments/standalone/php-mysql/tests/auth-tenant-context.php
           mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar <<'SQL'
-          SET @accounting_test_tenant=(SELECT id FROM tenants WHERE status='active' ORDER BY created_at LIMIT 1);
           INSERT INTO accounting_books(id,tenant_id,code,title,book_mode,currency,fiscal_year,is_default,status)
-          SELECT UUID(),@accounting_test_tenant,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
-          WHERE @accounting_test_tenant IS NOT NULL;
+          SELECT UUID(),t.id,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
+          FROM tenants t WHERE t.status='active';
           INSERT INTO accounting_fiscal_periods(id,tenant_id,book_id,code,title,starts_on,ends_on,status)
           SELECT UUID(),b.tenant_id,b.id,CAST(YEAR(UTC_DATE()) AS CHAR),CONCAT('دوره مالی ',YEAR(UTC_DATE())),
                  MAKEDATE(YEAR(UTC_DATE()),1),
                  DATE_SUB(DATE_ADD(MAKEDATE(YEAR(UTC_DATE()),1),INTERVAL 1 YEAR),INTERVAL 1 DAY),'open'
-          FROM accounting_books b
-          WHERE b.code='main' AND b.tenant_id=@accounting_test_tenant;
+          FROM accounting_books b WHERE b.code='main';
           SQL
       - name: Smoke test health, captcha, password login, session and logout
         env:
