@@ -292,6 +292,37 @@ jobs:
           test "$MENU_ID" -gt 0
           curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records?q=ci-menu-test' | grep -q 'ci-menu-test'
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records/$MENU_ID" | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/organization/overview > /tmp/organization-overview.json
+          ROOT_ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/organization-overview.json"),true); if(count($d["organizations"]??[])!==1||count($d["entities"]??[])!==1)exit(1); echo $d["entities"][0]["id"];')"
+          test -n "$ROOT_ENTITY_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"code":"ci-org","name":"سازمان آزمون","organizationType":"company"}' \
+            http://127.0.0.1:8088/api/organization/organizations > /tmp/org-created.json
+          ORG_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/org-created.json"),true); echo $d["id"]??"";')"
+          test -n "$ORG_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\\"organizationId\\":\\"$ORG_ID\\",\\"parentId\\":\\"$ROOT_ENTITY_ID\\",\\"entityType\\":\\"department\\",\\"code\\":\\"ci-unit\\",\\"name\\":\\"واحد آزمون\\"}" \
+            http://127.0.0.1:8088/api/organization/entities > /tmp/entity-created.json
+          ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/entity-created.json"),true); echo $d["id"]??"";')"
+          test -n "$ENTITY_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\\"centerType\\":\\"cost\\",\\"code\\":\\"ci-cost\\",\\"name\\":\\"مرکز هزینه آزمون\\",\\"organizationId\\":\\"$ORG_ID\\"}" \
+            http://127.0.0.1:8088/api/organization/centers > /tmp/center-created.json
+          CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/center-created.json"),true); echo $d["id"]??"";')"
+          test -n "$CENTER_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\\"ownerEntityId\\":\\"$ROOT_ENTITY_ID\\",\\"ownedEntityId\\":\\"$ENTITY_ID\\",\\"ownershipPercent\\":100,\\"ownershipType\\":\\"direct\\"}" \
+            http://127.0.0.1:8088/api/organization/ownership > /tmp/ownership-created.json
+          OWNERSHIP_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/ownership-created.json"),true); echo $d["id"]??"";')"
+          test -n "$OWNERSHIP_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PUT -d '{"value":{"timezone":"Asia/Tehran"}}' \
+            "http://127.0.0.1:8088/api/organization/settings/$ORG_ID/ci-timezone" | grep -q 'ci-timezone'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/ownership/$OWNERSHIP_ID" | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/centers/$CENTER_ID" | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/entities/$ENTITY_ID" | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/organizations/$ORG_ID" | grep -q '"ok":true'
+          echo "PHP_TENANT_SCOPED_ORGANIZATION_CRUD_OK"
           grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
