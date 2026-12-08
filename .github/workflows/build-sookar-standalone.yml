@@ -1,0 +1,595 @@
+name: Build Sookar standalone distributions
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "apps/**"
+      - "database/**"
+      - "packages/**"
+      - "deployments/standalone/**"
+      - "docker-compose.production.yml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "package.json"
+      - ".github/workflows/build-sookar-standalone.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sookar-standalone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-node-postgres:
+    name: Verify Node.js + PostgreSQL package
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: negara_fadak
+          POSTGRES_USER: platform
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U platform -d negara_fadak"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Enable pinned pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@12.3.4 --activate
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build API
+        run: pnpm --filter @naf/api build
+      - name: Build web standalone
+        env:
+          API_INTERNAL_URL: http://127.0.0.1:4000
+        run: pnpm --filter @naf/web build
+      - name: Apply the complete PostgreSQL migration chain
+        env:
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+        run: pnpm --filter @naf/api migrate
+      - name: Run API unit and integration tests
+        env:
+          NODE_ENV: test
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: platform
+          PGPASSWORD: ci-only-password
+          PGDATABASE: negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+        run: pnpm --filter @naf/api test
+      - name: Smoke test API and standalone web server
+        env:
+          NODE_ENV: production
+          PORT: 4000
+          DATABASE_URL: postgresql://platform:ci-only-password@127.0.0.1:5432/negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+          CORS_ORIGIN: http://127.0.0.1:3000
+          API_INTERNAL_URL: http://127.0.0.1:4000
+        shell: bash
+        run: |
+          set -euo pipefail
+          node apps/api/dist/server.js > /tmp/sookar-api.log 2>&1 &
+          API_PID=$!
+          PORT=3000 HOSTNAME=127.0.0.1 API_INTERNAL_URL=http://127.0.0.1:4000 node apps/web/.next/standalone/apps/web/server.js > /tmp/sookar-web.log 2>&1 &
+          WEB_PID=$!
+          cleanup() { kill "$API_PID" "$WEB_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:4000/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:4000/health
+          curl --fail --silent http://127.0.0.1:3000/health
+          curl --fail --silent http://127.0.0.1:3000/ > /dev/null
+      - name: Validate installer scripts and production Compose
+        env:
+          POSTGRES_PASSWORD: ci-only-password
+          DATABASE_URL: postgresql://platform:ci-only-password@postgres:5432/negara_fadak
+          JWT_SECRET: ci-only-secret-not-for-production
+          ADMIN_EMAIL: ci-admin@example.invalid
+          ADMIN_PASSWORD: CI-only-password-123
+          PUBLIC_ORIGIN: https://example.invalid
+        run: |
+          bash -n deployments/standalone/node-postgres/install.sh
+          bash -n deployments/standalone/node-postgres/backup.sh
+          bash -n deployments/standalone/node-postgres/upgrade.sh
+          bash -n deployments/standalone/node-postgres/restore.sh
+          docker compose -f docker-compose.production.yml config --quiet
+      - name: Build and boot the actual production Compose stack
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              echo "===== PRODUCTION COMPOSE LOGS ====="
+              docker compose -f docker-compose.production.yml logs --no-color || true
+              docker compose -f docker-compose.production.yml ps -a || true
+            fi
+            docker compose -f docker-compose.production.yml down -v --remove-orphans || true
+            return "$status"
+          }
+          trap cleanup EXIT
+          cat > .env <<'EOF'
+          POSTGRES_DB=negara_fadak
+          POSTGRES_USER=platform
+          POSTGRES_PASSWORD=ci-only-password
+          DATABASE_URL=postgresql://platform:ci-only-password@postgres:5432/negara_fadak
+          JWT_SECRET=ci-only-secret-not-for-production
+          ADMIN_EMAIL=ci-admin@example.invalid
+          ADMIN_PASSWORD=CI-only-password-123
+          PUBLIC_ORIGIN=https://example.invalid
+          WEB_PORT=3300
+          NODE_ENV=production
+          EOF
+          chmod 600 .env
+          docker compose -f docker-compose.production.yml up -d --build
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:4000/health >/dev/null; then break; fi
+            sleep 4
+          done
+          curl --fail --silent http://127.0.0.1:4000/health
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3300/ >/dev/null; then break; fi
+            sleep 3
+          done
+          curl --fail --silent http://127.0.0.1:3300/ > /dev/null
+          docker compose -f docker-compose.production.yml ps
+      - name: Assemble offline-source installation ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(cat deployments/standalone/VERSION)"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          STAGE="$RUNNER_TEMP/sookar-node-postgres"
+          mkdir -p "$STAGE"
+          tar \
+            --exclude=.git \
+            --exclude=node_modules \
+            --exclude='**/node_modules' \
+            --exclude='**/.next' \
+            --exclude='**/dist' \
+            --exclude=.env \
+            --exclude='**/.env' \
+            --exclude='**/.env.*' \
+            --exclude='**/coverage' \
+            --exclude='**/.turbo' \
+            --exclude='**/.cache' \
+            -cf - . | tar -xf - -C "$STAGE"
+          mkdir -p dist
+          (cd "$RUNNER_TEMP" && zip -qr "$GITHUB_WORKSPACE/dist/sookar-node-postgres-$VERSION-$SHORT_SHA.zip" sookar-node-postgres)
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          unzip -t *.zip
+      - name: Upload Node/PostgreSQL package
+        uses: actions/upload-artifact@v4
+        with:
+          name: sookar-node-postgres-${{ github.sha }}
+          path: |
+            dist/*.zip
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  php-foundation-tests:
+    name: Test PHP/MySQL installer foundation (not a full release)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: sookar
+          MYSQL_USER: sookar
+          MYSQL_PASSWORD: ci-only-password
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci-only-root-password"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up PHP 8.2 with MySQL driver
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: mbstring, pdo_mysql
+          coverage: none
+      - name: Lint every PHP source file
+        shell: bash
+        run: |
+          set -euo pipefail
+          find deployments/standalone/php-mysql -type f -name '*.php' -print0 | while IFS= read -r -d '' file; do
+            php -l "$file"
+          done
+      - name: Initialize MySQL schema and isolated test configuration
+        env:
+          DB_PASSWORD: ci-only-password
+        run: |
+          set -euo pipefail
+          mkdir -p deployments/standalone/php-mysql/var
+          mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar < deployments/standalone/php-mysql/database/install.sql
+          php -r '
+            $config = [
+              "app" => ["name"=>"Sookar", "version"=>"2.0.0", "secret"=>bin2hex(random_bytes(48)), "otp_pepper"=>bin2hex(random_bytes(32)), "timezone"=>"UTC"],
+              "sms" => ["kavenegar_api_key"=>"", "kavenegar_sender"=>""],
+              "database" => ["host"=>"127.0.0.1", "port"=>3306, "name"=>"sookar", "user"=>"sookar", "password"=>getenv("DB_PASSWORD")]
+            ];
+            file_put_contents("deployments/standalone/php-mysql/var/config.php", "<?php return ".var_export($config, true).";");
+          '
+          chmod 600 deployments/standalone/php-mysql/var/config.php
+          php deployments/standalone/php-mysql/tests/tenant-context.php
+          php deployments/standalone/php-mysql/tests/auth-tenant-context.php
+          mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar <<'SQL'
+          INSERT INTO accounting_books(id,tenant_id,code,title,book_mode,currency,fiscal_year,is_default,status)
+          SELECT UUID(),t.id,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
+          FROM tenants t WHERE t.status='active';
+          INSERT INTO accounting_fiscal_periods(id,tenant_id,book_id,code,title,starts_on,ends_on,status)
+          SELECT UUID(),b.tenant_id,b.id,CAST(YEAR(UTC_DATE()) AS CHAR),CONCAT('دوره مالی ',YEAR(UTC_DATE())),
+                 MAKEDATE(YEAR(UTC_DATE()),1),
+                 DATE_SUB(DATE_ADD(MAKEDATE(YEAR(UTC_DATE()),1),INTERVAL 1 YEAR),INTERVAL 1 DAY),'open'
+          FROM accounting_books b WHERE b.code='main';
+          SQL
+      - name: Smoke test health, captcha, password login, session and logout
+        env:
+          DB_PASSWORD: ci-only-password
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd deployments/standalone/php-mysql
+          php -S 127.0.0.1:8088 -t public public/index.php >/tmp/sookar-php-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/root-entity-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json /tmp/accounting-overview.json /tmp/account-cash.json /tmp/account-revenue.json /tmp/accounting-center.json /tmp/accounting-document.json /tmp/accounting-unbalanced.json /tmp/accounting-precision.json /tmp/security-overview.json /tmp/security-overview-after.json /tmp/auditor-security.json /tmp/customer-360-overview.json /tmp/customer-created.json /tmp/customer-identity.json /tmp/customer-interaction.json /tmp/customer-purchase.json /tmp/customer-financial.json /tmp/customer-360-overview-after.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8088/health >/tmp/health.json; then break; fi
+            sleep 1
+          done
+          grep -q '"status":"ok"' /tmp/health.json
+          php -r 'require "src/bootstrap.php"; if (Sookar\Security\Otp::normalizePhone("۰۹۱۲۳۴۵۶۷۸۹") !== "09123456789") exit(1); if (Sookar\Security\Otp::normalizePhone("+98 912 345 6789") !== "09123456789") exit(2); if (Sookar\Security\Otp::normalizePhone("02112345678") !== "") exit(3);'
+          OTP_BAD_PHONE="$(curl -sS -o /tmp/otp-bad-phone.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"phone":"02112345678"}' http://127.0.0.1:8088/api/auth/otp/request)"
+          test "$OTP_BAD_PHONE" = "400"
+          OTP_BAD_CODE="$(curl -sS -o /tmp/otp-bad-code.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"phone":"09123456789","code":"123"}' http://127.0.0.1:8088/api/auth/otp/verify)"
+          test "$OTP_BAD_CODE" = "400"
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/captcha.json
+          TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); echo $d["challenge"];')"
+          ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          curl -fsS -c /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -d "{\"email\":\"ci-admin@example.invalid\",\"password\":\"CI-only-password-123\",\"humanCheck\":\"$TOKEN\",\"humanAnswer\":\"$ANSWER\"}" http://127.0.0.1:8088/api/auth/login >/tmp/login.json
+          CSRF="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["csrfToken"];')"
+          test -n "$CSRF"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/auth/me | grep -q 'ci-admin@example.invalid'
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/captcha-failed-login.json
+          BAD_TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha-failed-login.json"),true); echo $d["challenge"];')"
+          BAD_ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/captcha-failed-login.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          BAD_LOGIN="$(curl -sS -o /tmp/bad-login.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -d '{"email":"ci-admin@example.invalid","password":"wrong-password","humanCheck":"'"$BAD_TOKEN"'","humanAnswer":"'"$BAD_ANSWER"'"}' http://127.0.0.1:8088/api/auth/login)"
+          test "$BAD_LOGIN" = "401"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/ > /tmp/sookar-dashboard.html
+          grep -q 'مرکز مدیریت نگار آذین فدک' /tmp/sookar-dashboard.html
+          grep -q '/api/dashboard/menu-tree' /tmp/sookar-dashboard.html
+          echo "PHP_AUTHENTICATED_DASHBOARD_ROUTE_OK"
+          grep -q '"canManageRoles":true' /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/dashboard/menu-tree?panel=admin' > /tmp/menu-tree.json
+          php -r '
+            $d=json_decode(file_get_contents("/tmp/menu-tree.json"),true);
+            if(!is_array($d)||($d["total"]??0)!==20||($d["canonicalTotal"]??0)!==20)throw new RuntimeException("Canonical menu root count must be exactly 20.");
+            $root=null;foreach($d["items"] as $item)if(($item["menu_key"]??"")==="09-commerce-stores")$root=$item;
+            if(!$root)throw new RuntimeException("Commerce root missing from backend menu.");
+            $child=false;foreach($root["child_items"]??[] as $item)if(($item["menu_key"]??"")==="21-purchasing-supply")$child=true;
+            if(!$child)throw new RuntimeException("Canonical commerce child missing or parent mapping is wrong.");
+            echo "PHP_BACKEND_DRIVEN_CANONICAL_MENU_TREE_OK\\n";
+          '
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"title":"CI menu test","data":{"menu-key":"ci-menu-test","parent-code":"09-commerce-stores","route":"/ci/menu-test","icon":"settings","order-index":99,"status":"فعال"}}' \
+            http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records > /tmp/menu-created.json
+          MENU_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/menu-created.json"),true); echo (int)($d["id"]??0);')"
+          test "$MENU_ID" -gt 0
+          curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records?q=ci-menu-test' | grep -q 'ci-menu-test'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records/$MENU_ID" | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/organization/overview > /tmp/organization-overview.json
+          php -r '$d=json_decode(file_get_contents("/tmp/organization-overview.json"),true); if(!is_array($d)||!is_array($d["organizations"]??null)||!is_array($d["entities"]??null))exit(1);'
+          echo ORG_OVERVIEW_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"code":"ci-org","name":"سازمان آزمون","organizationType":"company"}' \
+            http://127.0.0.1:8088/api/organization/organizations > /tmp/org-created.json
+          ORG_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/org-created.json"),true); echo $d["id"]??"";')"
+          test -n "$ORG_ID"
+          echo ORG_CREATE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"organizationId\":\"$ORG_ID\",\"entityType\":\"company\",\"code\":\"ci-root\",\"name\":\"سازمان ریشه آزمون\"}" \
+            http://127.0.0.1:8088/api/organization/entities > /tmp/root-entity-created.json
+          ROOT_ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/root-entity-created.json"),true); echo $d["id"]??"";')"
+          test -n "$ROOT_ENTITY_ID"
+          echo ORG_ROOT_ENTITY_CREATE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"organizationId\":\"$ORG_ID\",\"parentId\":\"$ROOT_ENTITY_ID\",\"entityType\":\"department\",\"code\":\"ci-unit\",\"name\":\"واحد آزمون\"}" \
+            http://127.0.0.1:8088/api/organization/entities > /tmp/entity-created.json
+          ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/entity-created.json"),true); echo $d["id"]??"";')"
+          test -n "$ENTITY_ID"
+          echo ORG_ENTITY_CREATE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"centerType\":\"cost\",\"code\":\"ci-cost\",\"name\":\"مرکز هزینه آزمون\",\"organizationId\":\"$ORG_ID\"}" \
+            http://127.0.0.1:8088/api/organization/centers > /tmp/center-created.json
+          CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/center-created.json"),true); echo $d["id"]??"";')"
+          test -n "$CENTER_ID"
+          echo ORG_CENTER_CREATE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"ownerEntityId\":\"$ROOT_ENTITY_ID\",\"ownedEntityId\":\"$ENTITY_ID\",\"ownershipPercent\":100,\"ownershipType\":\"direct\"}" \
+            http://127.0.0.1:8088/api/organization/ownership > /tmp/ownership-created.json
+          OWNERSHIP_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/ownership-created.json"),true); echo $d["id"]??"";')"
+          test -n "$OWNERSHIP_ID"
+          echo ORG_OWNERSHIP_CREATE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PUT -d '{"value":{"timezone":"Asia/Tehran"}}' \
+            "http://127.0.0.1:8088/api/organization/settings/$ORG_ID/ci-timezone" | grep -q 'ci-timezone'
+          echo ORG_SETTINGS_UPSERT_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/ownership/$OWNERSHIP_ID" | grep -q '"ok":true'
+          echo ORG_OWNERSHIP_DELETE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/centers/$CENTER_ID" | grep -q '"ok":true'
+          echo ORG_CENTER_DELETE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/entities/$ENTITY_ID" | grep -q '"ok":true'
+          echo ORG_ENTITY_DELETE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/entities/$ROOT_ENTITY_ID" | grep -q '"ok":true'
+          echo ORG_ROOT_ENTITY_DELETE_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/organizations/$ORG_ID" | grep -q '"ok":true'
+          echo ORG_DELETE_OK
+          echo "PHP_TENANT_SCOPED_ORGANIZATION_CRUD_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/security/overview > /tmp/security-overview.json
+          ADMIN_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["user"]["id"]??"";')"
+          test -n "$ADMIN_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"fullName":"CI Admin Updated","role":"admin","status":"active"}' \
+            "http://127.0.0.1:8088/api/security/users/$ADMIN_ID" | grep -q 'CI Admin Updated'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PUT -d '{"title":"الزام کپچای ورود","enabled":true,"config":{"maxAttempts":5}}' \
+            http://127.0.0.1:8088/api/security/policies/login.require-captcha | grep -q 'login.require-captcha'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/security/overview > /tmp/security-overview-after.json
+          grep -q 'login.require-captcha' /tmp/security-overview-after.json
+          echo "PHP_TENANT_SCOPED_SECURITY_MANAGEMENT_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/master-data/overview > /tmp/master-data-overview.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"dataKey":"ci-master-set","title":"مجموعه داده آزمون","description":"آزمون یکپارچه داده‌های پایه"}' \
+            http://127.0.0.1:8088/api/master-data/sets > /tmp/master-data-set.json
+          MASTER_SET_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/master-data-set.json"),true); echo $d["id"]??"";')"
+          test -n "$MASTER_SET_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"itemKey":"ci-item","title":"آیتم آزمون","code":"CI-ITEM","metadata":{"source":"integration-test"}}' \
+            "http://127.0.0.1:8088/api/master-data/sets/$MASTER_SET_ID/items" > /tmp/master-data-item.json
+          MASTER_ITEM_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/master-data-item.json"),true); echo $d["id"]??"";')"
+          test -n "$MASTER_ITEM_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"title":"آیتم ویرایش‌شده آزمون","sortOrder":5}' \
+            "http://127.0.0.1:8088/api/master-data/items/$MASTER_ITEM_ID" | grep -q 'آیتم ویرایش‌شده آزمون'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"namespace":"ci-test","code":"CI-REF","title":"کد مرجع آزمون","value":{"verified":true}}' \
+            http://127.0.0.1:8088/api/master-data/codes >/tmp/master-data-code.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"unitKey":"ci-piece","title":"عدد آزمون","symbol":"عدد","unitType":"count","factor":"1.00000000","baseUnitKey":"ci-piece"}' \
+            http://127.0.0.1:8088/api/master-data/units >/tmp/master-data-unit.json
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/master-data/sets/$MASTER_SET_ID/items" | grep -q 'ci-item'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/master-data/overview > /tmp/master-data-overview-after.json
+          grep -q 'ci-master-set' /tmp/master-data-overview-after.json
+          grep -q 'CI-REF' /tmp/master-data-overview-after.json
+          grep -q 'ci-piece' /tmp/master-data-overview-after.json
+          echo "PHP_MASTER_DATA_SETS_CODES_UNITS_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/customer-360/overview > /tmp/customer-360-overview.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"customerNo":"CI-CUST-001","customerType":"individual","fullName":"مشتری آزمون","mobile":"09120000000","email":"customer@example.invalid","status":"active","notes":"پرونده آزمایشی"}' \
+            http://127.0.0.1:8088/api/customer-360/customers > /tmp/customer-created.json
+          CUSTOMER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/customer-created.json"),true); echo $d["id"]??"";')"
+          if [ -z "$CUSTOMER_ID" ]; then cat /tmp/customer-created.json; exit 1; fi
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"fullName":"مشتری ویرایش‌شده آزمون","status":"active"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID" | grep -q 'مشتری ویرایش‌شده آزمون'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"documentType":"national-id","documentNumber":"CI-NATIONAL-001","firstName":"مشتری","lastName":"آزمون","metadata":{"verified":false}}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/identities" >/tmp/customer-identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"channel":"internal","subject":"تماس آزمون","body":"ثبت تعامل آزمایشی"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/interactions" >/tmp/customer-interaction.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"externalRef":"CI-PURCHASE-001","description":"خرید آزمایشی","amount":"999999999999999999.99","status":"completed"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/purchases" >/tmp/customer-purchase.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"receivable":"999999999999999999.99","payable":"0.01","creditLimit":"123456789012345678.90","creditUsed":"0.01"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/financial" >/tmp/customer-financial.json
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/customer-360/overview > /tmp/customer-360-overview-after.json
+          grep -q 'مشتری ویرایش‌شده آزمون' /tmp/customer-360-overview-after.json
+          grep -q '999999999999999999.99' /tmp/customer-360-overview-after.json
+          grep -q 'CI-PURCHASE-001' /tmp/customer-360-overview-after.json
+          echo "PHP_CUSTOMER_360_TENANT_CRM_AND_DECIMAL_SNAPSHOTS_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
+          BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
+          PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
+          if [ -z "$BOOK_ID" ] || [ -z "$PERIOD_ID" ]; then echo "Missing default accounting book or open period"; cat /tmp/accounting-overview.json; exit 1; fi
+          echo ACCOUNTING_DEFAULT_BOOK_AND_PERIOD_OK
+          CASH_STATUS="$(curl -sS -o /tmp/account-cash.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"code\":\"ci-cash\",\"name\":\"حساب نقدی آزمون\",\"accountType\":\"asset\",\"accountMode\":\"hybrid\",\"bookId\":\"$BOOK_ID\"}" \
+            http://127.0.0.1:8088/api/accounting-finance/accounts)"
+          if [ "$CASH_STATUS" != "201" ]; then cat /tmp/account-cash.json; exit 1; fi
+          echo ACCOUNT_CASH_CREATE_OK
+          CASH_ACCOUNT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/account-cash.json"),true); echo $d["id"]??"";')"
+          test -n "$CASH_ACCOUNT_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"code\":\"ci-revenue\",\"name\":\"درآمد آزمون\",\"accountType\":\"revenue\",\"accountMode\":\"hybrid\",\"bookId\":\"$BOOK_ID\"}" \
+            http://127.0.0.1:8088/api/accounting-finance/accounts > /tmp/account-revenue.json
+          REVENUE_ACCOUNT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/account-revenue.json"),true); echo $d["id"]??"";')"
+          test -n "$REVENUE_ACCOUNT_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"code":"ci-cost","title":"مرکز هزینه آزمون","centerType":"cost"}' \
+            http://127.0.0.1:8088/api/accounting-finance/cost-centers > /tmp/accounting-center.json
+          ACCOUNTING_CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-center.json"),true); echo $d["id"]??"";')"
+          test -n "$ACCOUNTING_CENTER_ID"
+          ACCOUNTING_DATE="$(date -u +%F)"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-001\",\"documentDate\":\"$ACCOUNTING_DATE\",\"documentType\":\"journal\",\"description\":\"سند متوازن آزمون\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"costCenterId\":\"$ACCOUNTING_CENTER_ID\",\"debit\":1000,\"credit\":0},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":0,\"credit\":1000}]}" \
+            http://127.0.0.1:8088/api/accounting-finance/documents > /tmp/accounting-document.json
+          DOCUMENT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-document.json"),true); echo $d["id"]??"";')"
+          test -n "$DOCUMENT_ID"
+          PRECISION_STATUS="$(curl -sS -o /tmp/accounting-precision.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-PRECISION-LOSS\",\"documentDate\":\"$ACCOUNTING_DATE\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"debit\":\"999999999999999999.99\",\"credit\":\"0\"},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":\"0\",\"credit\":\"999999999999999999.98\"}]}" \
+            http://127.0.0.1:8088/api/accounting-finance/documents)"
+          test "$PRECISION_STATUS" = "400"
+          echo "PHP_ACCOUNTING_ARBITRARY_PRECISION_REJECTION_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/accounting-finance/documents/$DOCUMENT_ID" | grep -q 'CI-001'
+          for status in submitted approved posted; do
+            curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+              -d "{\"status\":\"$status\"}" -X PATCH "http://127.0.0.1:8088/api/accounting-finance/documents/$DOCUMENT_ID/status" >/dev/null
+          done
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/accounting-finance/reports" | grep -q 'ci-cash'
+          BAD_ACCOUNTING_DOC="$(curl -sS -o /tmp/accounting-unbalanced.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-BAD\",\"documentDate\":\"$ACCOUNTING_DATE\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"debit\":1000,\"credit\":0},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":500,\"credit\":0}]}" http://127.0.0.1:8088/api/accounting-finance/documents)"
+          test "$BAD_ACCOUNTING_DOC" = "400"
+          echo "PHP_ACCOUNTING_DOUBLE_ENTRY_AND_POSTING_GUARDS_OK"
+          grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"groupKey":"ops-team","title":"گروه عملیات"}' http://127.0.0.1:8088/api/identity/groups | grep -q '"group_key":"ops-team"'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity-audit.json
+          grep -q 'identity.role.created' /tmp/identity-audit.json
+          grep -q 'identity.role.permissions_replaced' /tmp/identity-audit.json
+          grep -q 'identity.group.created' /tmp/identity-audit.json
+          php -r '
+            require "src/bootstrap.php";
+            $db=Sookar\Database\Database::connection();
+            $id=bin2hex(random_bytes(16));$id[12]="4";$id[16]="8";
+            $id=substr($id,0,8)."-".substr($id,8,4)."-".substr($id,12,4)."-".substr($id,16,4)."-".substr($id,20);
+            $hash=password_hash("Auditor-only-password-123", PASSWORD_ARGON2ID);
+            $db->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,?,?)")->execute([$id,"auditor@example.invalid",$hash,"CI Auditor","auditor","active"]);
+            $db->prepare("INSERT INTO user_tenants(user_id,tenant_id,is_default) SELECT ?,tenant_id,1 FROM user_tenants WHERE user_id=? AND is_default=1")->execute([$id,$adminId]);
+            $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["private-admin-team","Private Admin Team"]);
+            $adminGroup=(int)$db->lastInsertId();
+            $adminLookup=$db->prepare("SELECT id FROM users WHERE email=?");$adminLookup->execute(["ci-admin@example.invalid"]);$adminId=$adminLookup->fetchColumn();
+            $db->prepare("INSERT INTO identity_group_members(group_id,user_id) VALUES(?,?)")->execute([$adminGroup,$adminId]);
+            $db->prepare("INSERT INTO identity_groups(group_key,title) VALUES(?,?)")->execute(["auditor-team","Auditor Team"]);
+            $auditorGroup=(int)$db->lastInsertId();
+            $db->prepare("INSERT INTO identity_group_members(group_id,user_id) VALUES(?,?)")->execute([$auditorGroup,$id]);
+          '
+          curl -fsS http://127.0.0.1:8088/api/auth/human-check >/tmp/auditor-captcha.json
+          AUDITOR_TOKEN="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); echo $d["challenge"];')"
+          AUDITOR_ANSWER="$(php -r '$d=json_decode(file_get_contents("/tmp/auditor-captcha.json"),true); preg_match("/([0-9]+) \\+ ([0-9]+)/",$d["question"],$m); echo ((int)$m[1]+(int)$m[2]);')"
+          AUDITOR_PAYLOAD="$(AUDITOR_TOKEN="$AUDITOR_TOKEN" AUDITOR_ANSWER="$AUDITOR_ANSWER" php -r 'echo json_encode(["email"=>"auditor@example.invalid","password"=>"Auditor-only-password-123","humanCheck"=>getenv("AUDITOR_TOKEN"),"humanAnswer"=>getenv("AUDITOR_ANSWER")], JSON_UNESCAPED_SLASHES);')"
+          curl -fsS -c /tmp/auditor-cookies.txt -H 'Content-Type: application/json' -d "$AUDITOR_PAYLOAD" http://127.0.0.1:8088/api/auth/login >/tmp/auditor-login.json
+          curl -fsS -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/identity/overview >/tmp/auditor-overview.json
+          AUDITOR_SECURITY_STATUS="$(curl -sS -o /tmp/auditor-security.json -w '%{http_code}' -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/security/overview)"
+          test "$AUDITOR_SECURITY_STATUS" = "403"
+          echo "PHP_SECURITY_RBAC_VIEWER_DENIED_OK"
+          php -r '
+            $d=json_decode(file_get_contents("/tmp/auditor-overview.json"),true);
+            if(!is_array($d)||count($d["users"]??[])!==1||($d["users"][0]["email"]??"")!=="auditor@example.invalid")throw new RuntimeException("Non-admin identity user list is not scoped.");
+            if(count($d["roles"]??[])!==1||($d["roles"][0]["role_key"]??"")!=="auditor")throw new RuntimeException("Non-admin identity roles are not scoped.");
+            if(count($d["groups"]??[])!==1||($d["groups"][0]["group_key"]??"")!=="auditor-team")throw new RuntimeException("Non-admin identity groups are not scoped.");
+            foreach($d["members"]??[] as $member)if(($member["email"]??"")==="ci-admin@example.invalid")throw new RuntimeException("Non-admin can see another group member.");
+            echo "PHP_IDENTITY_OVERVIEW_TENANT_USER_SCOPE_OK\\n";
+          '
+          curl -fsS -b /tmp/auditor-cookies.txt -H "X-CSRF-Token: $(php -r '$d=json_decode(file_get_contents("/tmp/auditor-login.json"),true); echo $d["csrfToken"];')" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
+      - name: Exercise browser installer against a fresh MySQL database
+        shell: bash
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+          INSTALL_DB_PASSWORD: ci-only-installer-password
+        run: |
+          set -Eeuo pipefail
+          MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot <<'SQL'
+          CREATE DATABASE sookar_installer CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER 'sookar_installer'@'%' IDENTIFIED BY 'ci-only-installer-password';
+          GRANT ALL PRIVILEGES ON sookar_installer.* TO 'sookar_installer'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          STAGE="$RUNNER_TEMP/sookar-browser-installer"
+          mkdir -p "$STAGE"
+          cp -a deployments/standalone/php-mysql/. "$STAGE/"
+          rm -rf "$STAGE/var"
+          cat > "$STAGE/router.php" <<'PHP'
+          <?php
+          $_SERVER['HTTPS'] = 'on';
+          $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+          if ($path === '/install.php') {
+              require __DIR__ . '/install.php';
+              return true;
+          }
+          if ($path === '/health' || str_starts_with((string)$path, '/api/')) {
+              require __DIR__ . '/public/index.php';
+              return true;
+          }
+          return false;
+          PHP
+          php -S 127.0.0.1:8089 -t "$STAGE" "$STAGE/router.php" >/tmp/sookar-installer-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'status=$?; if [ "$status" -ne 0 ]; then echo "===== BROWSER INSTALLER SERVER LOG ====="; cat /tmp/sookar-installer-server.log || true; fi; exit "$status"' ERR
+          for attempt in $(seq 1 30); do
+            if curl -sS -D /tmp/sookar-installer-headers -o /tmp/sookar-installer-page http://127.0.0.1:8089/install.php; then break; fi
+            sleep 1
+          done
+          grep -q 'نصب آسان سوکار' /tmp/sookar-installer-page
+          SESSION_ID="$(sed -n 's/^Set-Cookie: sookar_install_v2=\([^;]*\).*/\1/ip' /tmp/sookar-installer-headers | tr -d '\r' | head -n1)"
+          test -n "$SESSION_ID"
+          FORM_TOKEN="$(sed -n 's/.*name="token" value="\([a-f0-9]*\)".*/\1/p' /tmp/sookar-installer-page | head -n1)"
+          test -n "$FORM_TOKEN"
+          curl -fsS -H "Cookie: sookar_install_v2=$SESSION_ID" \
+            --data-urlencode "token=$FORM_TOKEN" \
+            --data-urlencode "db_host=127.0.0.1" \
+            --data-urlencode "db_port=3306" \
+            --data-urlencode "db_name=sookar_installer" \
+            --data-urlencode "db_user=sookar_installer" \
+            --data-urlencode "db_password=$INSTALL_DB_PASSWORD" \
+            --data-urlencode "admin_name=Browser Installer Admin" \
+            --data-urlencode "admin_email=browser-install@example.invalid" \
+            --data-urlencode "admin_password=Browser-install-test-123" \
+            http://127.0.0.1:8089/install.php >/tmp/sookar-installer-result.html
+          grep -q 'نصب سوکار نسل دوم انجام شد' /tmp/sookar-installer-result.html
+          test -s "$STAGE/var/config.php"
+          test -s "$STAGE/var/installed.lock"
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM users WHERE email='browser-install@example.invalid' AND role='admin' AND status='active'" | grep -qx '1'
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM tenants t JOIN user_tenants ut ON ut.tenant_id=t.id WHERE t.code='naf-iran' AND ut.user_id=(SELECT id FROM users WHERE email='browser-install@example.invalid') AND ut.is_default=1" | grep -qx '1'
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM organizations o JOIN organization_entities e ON e.organization_id=o.id WHERE o.code='naf-iran' AND e.code='naf-iran' AND o.tenant_id=(SELECT tenant_id FROM user_tenants WHERE user_id=(SELECT id FROM users WHERE email='browser-install@example.invalid') AND is_default=1 LIMIT 1)" | grep -qx '1'
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM accounting_books b JOIN accounting_fiscal_periods p ON p.book_id=b.id WHERE b.code='main' AND b.is_default=1 AND p.status='open' AND b.tenant_id=(SELECT tenant_id FROM user_tenants WHERE user_id=(SELECT id FROM users WHERE email='browser-install@example.invalid') AND is_default=1 LIMIT 1)" | grep -qx '1'
+          curl -fsS http://127.0.0.1:8089/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8089/install.php >/tmp/sookar-installer-locked.html
+          grep -q 'سوکار قبلاً نصب شده است' /tmp/sookar-installer-locked.html
+          echo "SOOKAR_BROWSER_INSTALLER_FRESH_MYSQL_TEST_OK"
+
+      - name: Validate installer and SQL package files
+        run: |
+          test -s deployments/standalone/php-mysql/install.php
+          test -s deployments/standalone/php-mysql/database/install.sql
+          grep -q "2.0.0" deployments/standalone/php-mysql/VERSION
+          test -s deployments/standalone/php-mysql/README.md
+          node <<'NODE'
+          const fs = require("node:fs");
+          const html = fs.readFileSync("deployments/standalone/php-mysql/public/dashboard.html", "utf8");
+          const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(x => x[1]).filter(x => x.trim());
+          if (!scripts.length) throw new Error("PHP dashboard has no application script.");
+          for (const source of scripts) new Function(source);
+          for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/accounting-finance/overview", "/api/security/overview", "/api/master-data/overview", "/api/customer-360/overview", "/api/auth/logout"]) {
+            if (!html.includes(required)) throw new Error("PHP dashboard API binding missing: " + required);
+          }
+          if (html.includes("Number(d.amount)") || !html.includes("String(d.amount||'').trim()") ||
+              html.includes("Number(v||0)") || !html.includes("BigInt(whole||'0')")) {
+            throw new Error("Accounting amounts must remain exact decimal strings in input and display, without floating-point conversion.");
+          }
+          console.log("PHP_DASHBOARD_INLINE_JS_SYNTAX_OK");
+          NODE

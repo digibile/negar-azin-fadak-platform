@@ -7,7 +7,7 @@ export async function POST(request:Request){
  }catch{
   return NextResponse.json({error:"درخواست ورود نامعتبر است"}, {status:400});
  }
- const base=process.env.API_INTERNAL_URL||"http://api:4000";
+ const base=process.env.API_INTERNAL_URL||"http://127.0.0.1:4000";
  let upstream:Response;
  try{
   upstream=await fetch(base+"/api/auth/login",{
