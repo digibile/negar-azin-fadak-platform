@@ -519,8 +519,9 @@ jobs:
           for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/auth/logout"]) {
             if (!html.includes(required)) throw new Error("PHP dashboard API binding missing: " + required);
           }
-          if (html.includes("Number(d.amount)") || !html.includes("String(d.amount||'').trim()")) {
-            throw new Error("Accounting amounts must be sent as exact decimal strings, without frontend floating-point conversion.");
+          if (html.includes("Number(d.amount)") || !html.includes("String(d.amount||'').trim()") ||
+              html.includes("Number(v||0)") || !html.includes("BigInt(whole||'0')")) {
+            throw new Error("Accounting amounts must remain exact decimal strings in input and display, without floating-point conversion.");
           }
           console.log("PHP_DASHBOARD_INLINE_JS_SYNTAX_OK");
           NODE
