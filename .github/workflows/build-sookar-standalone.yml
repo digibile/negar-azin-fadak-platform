@@ -255,6 +255,8 @@ jobs:
           WHERE b.code='main' AND b.tenant_id=(SELECT ut.tenant_id FROM user_tenants ut JOIN users u ON u.id=ut.user_id WHERE u.email='ci-admin@example.invalid' AND ut.is_default=1 LIMIT 1);
           SQL
       - name: Smoke test health, captcha, password login, session and logout
+        env:
+          DB_PASSWORD: ci-only-password
         shell: bash
         run: |
           set -euo pipefail
