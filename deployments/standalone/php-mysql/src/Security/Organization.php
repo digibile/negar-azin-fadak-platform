@@ -33,8 +33,12 @@ final class Organization
     }
     private static function guard(Request $request): array
     {
+        $user=Auth::user();
+        if(!$user)Response::json(['error'=>'احراز هویت لازم است'],401);
         Auth::requireCsrf($request);
-        return self::context($request);
+        $tenant=TenantContext::resolve($request,$user);
+        if(!$tenant)Response::json(['error'=>'محدوده سازمانی معتبر پیدا نشد'],403);
+        return [$user,$tenant];
     }
     private static function audit(array $user,string $action,string $type,string $id,array $metadata=[]): void
     {
