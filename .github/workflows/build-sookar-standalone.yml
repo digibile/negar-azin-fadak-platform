@@ -385,7 +385,7 @@ jobs:
           DOCUMENT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-document.json"),true); echo $d["id"]??"";')"
           test -n "$DOCUMENT_ID"
           PRECISION_STATUS="$(curl -sS -o /tmp/accounting-precision.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
-            -d "{\\"bookId\\":\\"$BOOK_ID\\",\\"periodId\\":\\"$PERIOD_ID\\",\\"documentNo\\":\\"CI-PRECISION-LOSS\\",\\"documentDate\\":\\"$ACCOUNTING_DATE\\",\\"lines\\":[{\\"accountId\\":\\"$CASH_ACCOUNT_ID\\",\\"debit\\":\\"999999999999999999.99\\",\\"credit\\":\\"0\\"},{\\"accountId\\":\\"$REVENUE_ACCOUNT_ID\\",\\"debit\\":\\"0\\",\\"credit\\":\\"999999999999999999.98\\"}]}" \
+            -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-PRECISION-LOSS\",\"documentDate\":\"$ACCOUNTING_DATE\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"debit\":\"999999999999999999.99\",\"credit\":\"0\"},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":\"0\",\"credit\":\"999999999999999999.98\"}]}" \
             http://127.0.0.1:8088/api/accounting-finance/documents)"
           test "$PRECISION_STATUS" = "400"
           echo "PHP_ACCOUNTING_ARBITRARY_PRECISION_REJECTION_OK"
