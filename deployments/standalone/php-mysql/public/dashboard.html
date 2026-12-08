@@ -158,7 +158,7 @@ async function renderAccounting(){
   const root=$('workspace');root.replaceChildren(pageHeader('حسابداری و مالی','دفاتر، حساب‌ها، دوره‌ها و اسناد مالی از پایگاه داده عملیاتی.'));
   try{
     accountingData=await api('/api/accounting-finance/overview');
-    const fmt=v=>new Intl.NumberFormat('fa-IR').format(Number(v||0));
+    const fmt=v=>{const [whole,fraction='']=String(v??'0').split('.');return BigInt(whole||'0').toLocaleString('fa-IR')+(fraction?'.'+fraction:'');};
     const cards=node('section','cards');
     for(const [label,value] of [['دفاتر',accountingData.books?.length||0],['دوره‌های مالی',accountingData.periods?.length||0],['اسناد قطعی',accountingData.summary?.document_count||0],['جمع بدهکار',fmt(accountingData.summary?.debit)]]){const card=node('div','card');card.append(node('small','',label),node('strong','',value));cards.append(card);}
     root.append(cards);
