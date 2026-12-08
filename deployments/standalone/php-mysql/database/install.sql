@@ -624,3 +624,95 @@ SELECT role_key,'users:manage',1 FROM identity_roles WHERE role_key IN ('admin',
 ON DUPLICATE KEY UPDATE granted=1;
 
 INSERT INTO schema_migrations(version) VALUES('0009_security_management') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+
+CREATE TABLE IF NOT EXISTS master_data_sets (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  data_key VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  description VARCHAR(500) NOT NULL DEFAULT '',
+  is_system TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_master_data_sets_key(data_key),
+  INDEX idx_master_data_sets_active(is_active,title)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS master_data_codes (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  namespace VARCHAR(100) NOT NULL,
+  code VARCHAR(100) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  value JSON NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_master_data_codes_namespace_code(namespace,code),
+  INDEX idx_master_data_codes_active(namespace,is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS master_units (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  unit_key VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  symbol VARCHAR(40) NULL,
+  unit_type VARCHAR(80) NOT NULL,
+  factor DECIMAL(20,8) NOT NULL DEFAULT 1,
+  base_unit_key VARCHAR(80) NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_master_units_key(unit_key),
+  INDEX idx_master_units_type(unit_type,is_active,title)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS master_data_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  data_set_id BIGINT UNSIGNED NOT NULL,
+  item_key VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  code VARCHAR(100) NULL,
+  parent_id BIGINT UNSIGNED NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  metadata JSON NOT NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_master_data_items_set FOREIGN KEY(data_set_id) REFERENCES master_data_sets(id) ON DELETE CASCADE,
+  CONSTRAINT fk_master_data_items_parent FOREIGN KEY(parent_id) REFERENCES master_data_items(id) ON DELETE RESTRICT,
+  UNIQUE KEY uq_master_data_items_set_key(data_set_id,item_key),
+  INDEX idx_master_data_items_set_sort(data_set_id,is_active,sort_order,title)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS master_data_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  entity_type VARCHAR(40) NOT NULL,
+  entity_id BIGINT UNSIGNED NULL,
+  action VARCHAR(40) NOT NULL,
+  actor_user_id CHAR(36) NULL,
+  before_data JSON NULL,
+  after_data JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_master_data_audit_actor FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_master_data_audit_lookup(entity_type,entity_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO identity_permissions(permission_key,title,module_key,action,description) VALUES
+('master-data.read','مشاهده داده‌های پایه','05-master-data','read','مشاهده مجموعه‌ها، کدها، واحدها و آیتم‌های مرجع'),
+('master-data.write','مدیریت داده‌های پایه','05-master-data','write','ایجاد و ویرایش مجموعه‌ها، کدها، واحدها و آیتم‌های مرجع')
+ON DUPLICATE KEY UPDATE title=VALUES(title),module_key=VALUES(module_key),action=VALUES(action),description=VALUES(description),is_active=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1 FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='master-data.read'
+WHERE r.role_key IN ('admin','manager','viewer')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1 FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='master-data.write'
+WHERE r.role_key IN ('admin','manager')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO schema_migrations(version) VALUES('0010_master_data_core') ON DUPLICATE KEY UPDATE version=VALUES(version);
