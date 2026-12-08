@@ -152,3 +152,5 @@ CREATE TABLE IF NOT EXISTS audit_events (
 
 INSERT INTO schema_migrations(version) VALUES('0004_audit_events') ON DUPLICATE KEY UPDATE version=VALUES(version);
 
+INSERT INTO schema_migrations(version) VALUES('0005_tenant_scoped_identity_groups') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
