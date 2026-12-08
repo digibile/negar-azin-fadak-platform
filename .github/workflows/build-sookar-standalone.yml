@@ -275,6 +275,23 @@ jobs:
           test "$BAD_LOGIN" = "401"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/identity/overview > /tmp/identity.json
           grep -q '"canManageRoles":true' /tmp/identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/dashboard/menu-tree?panel=admin' > /tmp/menu-tree.json
+          php -r '
+            $d=json_decode(file_get_contents("/tmp/menu-tree.json"),true);
+            if(!is_array($d)||($d["total"]??0)!==20||($d["canonicalTotal"]??0)!==20)throw new RuntimeException("Canonical menu root count must be exactly 20.");
+            $root=null;foreach($d["items"] as $item)if(($item["menu_key"]??"")==="09-commerce-stores")$root=$item;
+            if(!$root)throw new RuntimeException("Commerce root missing from backend menu.");
+            $child=false;foreach($root["child_items"]??[] as $item)if(($item["menu_key"]??"")==="21-purchasing-supply")$child=true;
+            if(!$child)throw new RuntimeException("Canonical commerce child missing or parent mapping is wrong.");
+            echo "PHP_BACKEND_DRIVEN_CANONICAL_MENU_TREE_OK\\n";
+          '
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"title":"CI menu test","data":{"menu-key":"ci-menu-test","parent-code":"09-commerce-stores","route":"/ci/menu-test","icon":"settings","order-index":99,"status":"فعال"}}' \
+            http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records > /tmp/menu-created.json
+          MENU_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/menu-created.json"),true); echo (int)($d["id"]??0);')"
+          test "$MENU_ID" -gt 0
+          curl -fsS -b /tmp/sookar-cookies.txt 'http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records?q=ci-menu-test' | grep -q 'ci-menu-test'
+          curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/platform/modules/15-menu-builder/records/$MENU_ID" | grep -q '"ok":true'
           grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
