@@ -105,6 +105,8 @@ router.patch("/api/dashboard/menu-items/:id",requireAuth,requirePermission("menu
   const parent=await query("select id from menu_items where id=$1",[body.parentId]);
   if(!parent.rowCount)return res.status(400).json({error:"منوی والد پیدا نشد"});
   if(String(parent.rows[0].id)===String(req.params.id))return res.status(409).json({error:"یک منو نمی‌تواند والد خودش باشد"});
+  const cycle=await query("with recursive descendants(id) as (select id from menu_items where parent_id=$1 union select mi.id from menu_items mi join descendants d on mi.parent_id=d.id) select 1 from descendants where id=$2 limit 1",[body.parentId,req.params.id]);
+  if(cycle.rowCount)return res.status(409).json({error:"انتقال منو باعث ایجاد چرخه در ساختار والد و فرزند می‌شود"});
  }
  const r=await query(
   "update menu_items set title=case when $1 then $2 else title end,path=case when $3 then $4 else path end,permission=case when $5 then $6 else permission end,parent_id=case when $7 then $8 else parent_id end,children=case when $9 then $10::jsonb else children end,updated_at=now() where id=$11 returning *",
