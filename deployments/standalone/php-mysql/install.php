@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false]);
         $sql = file_get_contents($root.'/database/install.sql');
         if ($sql === false) throw new RuntimeException('فایل ساختار پایگاه داده پیدا نشد.');
-        foreach (preg_split('/;\s*(?:\r?\n|$)/', trim($sql)) as $statement {
+        foreach (preg_split('/;\s*(?:\r?\n|$)/', trim($sql)) as $statement) {
             $statement = trim($statement);
             if ($statement !== '') $pdo->exec($statement);
         }
