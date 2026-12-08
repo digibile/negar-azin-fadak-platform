@@ -14,19 +14,6 @@ on:
       - "pnpm-workspace.yaml"
       - "package.json"
       - ".github/workflows/build-sookar-standalone.yml"
-  push:
-    branches:
-      - feature/sookar-dual-standalone-packages
-    paths:
-      - "apps/**"
-      - "database/**"
-      - "packages/**"
-      - "deployments/standalone/**"
-      - "docker-compose.production.yml"
-      - "pnpm-lock.yaml"
-      - "pnpm-workspace.yaml"
-      - "package.json"
-      - ".github/workflows/build-sookar-standalone.yml"
   workflow_dispatch:
 
 permissions:
