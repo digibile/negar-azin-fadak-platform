@@ -301,17 +301,17 @@ jobs:
           ORG_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/org-created.json"),true); echo $d["id"]??"";')"
           test -n "$ORG_ID"
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
-            -d "{\\"organizationId\\":\\"$ORG_ID\\",\\"parentId\\":\\"$ROOT_ENTITY_ID\\",\\"entityType\\":\\"department\\",\\"code\\":\\"ci-unit\\",\\"name\\":\\"واحد آزمون\\"}" \
+            -d "{\"organizationId\":\"$ORG_ID\",\"parentId\":\"$ROOT_ENTITY_ID\",\"entityType\":\"department\",\"code\":\"ci-unit\",\"name\":\"واحد آزمون\"}" \
             http://127.0.0.1:8088/api/organization/entities > /tmp/entity-created.json
           ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/entity-created.json"),true); echo $d["id"]??"";')"
           test -n "$ENTITY_ID"
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
-            -d "{\\"centerType\\":\\"cost\\",\\"code\\":\\"ci-cost\\",\\"name\\":\\"مرکز هزینه آزمون\\",\\"organizationId\\":\\"$ORG_ID\\"}" \
+            -d "{\"centerType\":\"cost\",\"code\":\"ci-cost\",\"name\":\"مرکز هزینه آزمون\",\"organizationId\":\"$ORG_ID\"}" \
             http://127.0.0.1:8088/api/organization/centers > /tmp/center-created.json
           CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/center-created.json"),true); echo $d["id"]??"";')"
           test -n "$CENTER_ID"
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
-            -d "{\\"ownerEntityId\\":\\"$ROOT_ENTITY_ID\\",\\"ownedEntityId\\":\\"$ENTITY_ID\\",\\"ownershipPercent\\":100,\\"ownershipType\\":\\"direct\\"}" \
+            -d "{\"ownerEntityId\":\"$ROOT_ENTITY_ID\",\"ownedEntityId\":\"$ENTITY_ID\",\"ownershipPercent\":100,\"ownershipType\":\"direct\"}" \
             http://127.0.0.1:8088/api/organization/ownership > /tmp/ownership-created.json
           OWNERSHIP_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/ownership-created.json"),true); echo $d["id"]??"";')"
           test -n "$OWNERSHIP_ID"
