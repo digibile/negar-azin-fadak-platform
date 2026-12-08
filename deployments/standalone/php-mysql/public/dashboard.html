@@ -141,8 +141,9 @@ async function renderMenuBuilder(){
     const field=(name,label)=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.required=true;wrap.append(input);return {wrap,input};};
     const key=field('menu-key','کلید منو'),title=field('title','عنوان'),route=field('route','مسیر');
     const parentWrap=node('div');parentWrap.append(node('label','','منوی والد'));const parent=node('select');parent.name='parent-code';
-    const none=node('option','','بدون والد');none.value='';parent.append(none);
+    const none=node('option','','انتخاب ریشه منو');none.value='';parent.append(none);
     for(const item of menuItems){const opt=node('option','',item.title);opt.value=item.menu_key;parent.append(opt);}
+    parent.required=true;parent.value='09-commerce-stores';
     const order=field('order-index','ترتیب');order.input.type='number';order.input.value='100';
     form.append(key.wrap,title.wrap,parentWrap,route.wrap,order.wrap);parentWrap.append(parent);
     const submit=node('button','btn primary','ثبت آیتم');submit.type='submit';form.append(submit);
