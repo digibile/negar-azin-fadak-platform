@@ -58,6 +58,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!extension_loaded('pdo_mysql')) throw new RuntimeException('افزونه PDO MySQL روی هاست فعال نیست.');
         $dsn = "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4";
         $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false]);
+        $existingTables = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_type='BASE TABLE'")->fetchColumn();
+        if ($existingTables !== 0) throw new RuntimeException('پایگاه داده باید خالی باشد؛ برای جلوگیری از تغییر اطلاعات قبلی، نصب متوقف شد. یک پایگاه داده تازه بسازید.');
         $sql = file_get_contents($root.'/database/install.sql');
         if ($sql === false) throw new RuntimeException('فایل ساختار پایگاه داده پیدا نشد.');
         foreach (preg_split('/;\s*(?:\r?\n|$)/', trim($sql)) as $statement) {
