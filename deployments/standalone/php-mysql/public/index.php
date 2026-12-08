@@ -12,6 +12,7 @@ use Sookar\Security\Identity;
 use Sookar\Security\Otp;
 use Sookar\Security\Menu;
 use Sookar\Security\Organization;
+use Sookar\Security\AccountingFinance;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
@@ -93,6 +94,7 @@ $method = $request->method();
 try {
     if (Menu::dispatch($request, $path, $method)) { exit; }
     if (Organization::dispatch($request, $path, $method)) { exit; }
+    if (AccountingFinance::dispatch($request, $path, $method)) { exit; }
     if (Identity::dispatch($request, $path, $method)) { exit; }
     if (Otp::dispatch($request, $path, $method)) { exit; }
     if ($method === 'GET' && $path === '/health') {
