@@ -134,8 +134,23 @@ async function renderIdentity(){
 }
 async function renderMenuBuilder(){
   const root=$('workspace');root.replaceChildren(pageHeader('مدیریت منوها','تعریف و نگهداری ساختار منوی مرکزی سازمان.'));
-  try{const data=await api('/api/platform/modules/15-menu-builder/records');const list=node('section','panel');list.append(node('h2','','آیتم‌های منو'));
-    for(const item of data.items||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.title),node('small','',item.data?.['menu-code']+' | '+item.data?.route));row.append(info);if(!String(item.data?.['menu-code']||'').match(/^(0[1-9]|1[0-9]|20)-/)){const del=node('button','btn','حذف');del.addEventListener('click',async()=>{try{await api('/api/platform/modules/15-menu-builder/records/'+item.id,{method:'DELETE'});renderMenuBuilder();}catch(err){showError(err);}});row.append(del);}list.append(row);}root.append(list);
+  try{
+    const data=await api('/api/platform/modules/15-menu-builder/records');
+    const formPanel=node('section','panel');formPanel.append(node('h2','','افزودن آیتم منو'));
+    const form=node('form','form-grid');
+    const field=(name,label)=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.required=true;wrap.append(input);return {wrap,input};};
+    const key=field('menu-key','کلید منو'),title=field('title','عنوان'),route=field('route','مسیر');
+    const parentWrap=node('div');parentWrap.append(node('label','','منوی والد'));const parent=node('select');parent.name='parent-code';
+    const none=node('option','','بدون والد');none.value='';parent.append(none);
+    for(const item of menuItems){const opt=node('option','',item.title);opt.value=item.menu_key;parent.append(opt);}
+    const order=field('order-index','ترتیب');order.input.type='number';order.input.value='100';
+    form.append(key.wrap,title.wrap,parentWrap,route.wrap,order.wrap);parentWrap.append(parent);
+    const submit=node('button','btn primary','ثبت آیتم');submit.type='submit';form.append(submit);
+    form.addEventListener('submit',async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(form));try{await api('/api/platform/modules/15-menu-builder/records',{method:'POST',body:JSON.stringify({title:fd.title,data:{'menu-key':fd['menu-key'],'parent-code':fd['parent-code'],route:fd.route,'order-index':Number(fd['order-index']),status:'فعال'}})});renderMenuBuilder();}catch(err){showError(err);}});
+    formPanel.append(form);root.append(formPanel);
+    const list=node('section','panel');list.append(node('h2','','آیتم‌های ثبت‌شده'));
+    for(const item of data.items||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.title),node('small','',item.data?.['menu-code']+' | '+item.data?.route));row.append(info);if(!String(item.data?.['menu-code']||'').match(/^(0[1-9]|1[0-9]|20)-/)){const del=node('button','btn','حذف');del.addEventListener('click',async()=>{try{await api('/api/platform/modules/15-menu-builder/records/'+item.id,{method:'DELETE'});renderMenuBuilder();}catch(err){showError(err);}});row.append(del);}list.append(row);}
+    root.append(list);
   }catch(err){showError(err);}
 }
 function openMenu(item){
