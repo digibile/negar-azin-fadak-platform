@@ -49,7 +49,7 @@ final class Auth
         $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.id=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
         $stmt->execute([(string)$_SESSION['user']['id'], (string)($_SESSION['user']['sessionId']??'')]);
         $user = $stmt->fetch();
-        if(!$user)return null; $db->prepare('UPDATE security_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?')->execute([(string)$_SESSION['user']['sessionId']]); return ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role'],'sessionId'=>(string)$_SESSION['user']['sessionId']];
+        if(!$user)return null; $db->prepare('UPDATE security_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?')->execute([(string)$_SESSION['user']['sessionId']]); return ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role'],'tenantId'=>isset($user['tenant_id'])?(string)$user['tenant_id']:null,'sessionId'=>(string)$_SESSION['user']['sessionId']];
     }
     public static function requireCsrf(Request $request): void {
         if (in_array($request->method(), ['GET','HEAD','OPTIONS'], true)) return;
@@ -58,6 +58,13 @@ final class Auth
         if ($cookie === '' || $header === '' || !hash_equals($cookie, $header)) {
             \Sookar\Http\Response::json(['error'=>'درخواست امن نیست'], 403);
         }
+    }
+    public static function setTenantContext(?array $tenant): void {
+        if (!isset($_SESSION['user']['id'], $_SESSION['user']['sessionId'])) return;
+        $tenantId = isset($tenant['id']) ? (string)$tenant['id'] : null;
+        $_SESSION['user']['tenantId'] = $tenantId;
+        Database::connection()->prepare('UPDATE security_sessions SET tenant_id=? WHERE id=? AND user_id=? AND revoked_at IS NULL')
+            ->execute([$tenantId, (string)$_SESSION['user']['sessionId'], (string)$_SESSION['user']['id']]);
     }
     public static function csrfToken(): ?string { return isset($_SESSION['user']) ? (string)($_SESSION['csrf'] ?? '') : null; }
     public static function logout(): void {
