@@ -100,6 +100,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare("INSERT INTO organization_entities(id,tenant_id,organization_id,entity_type,code,name,status,metadata) VALUES(?,?,?,'company','naf-iran',?,'active','{}')")
             ->execute([$entityId,$tenantId,$organizationId,$organizationName]);
 
+        $bookBytes = random_bytes(16);
+        $bookBytes[6] = chr((ord($bookBytes[6]) & 0x0f) | 0x40);
+        $bookBytes[8] = chr((ord($bookBytes[8]) & 0x3f) | 0x80);
+        $bookId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bookBytes), 4));
+        $fiscalYear = (int)gmdate('Y');
+        $pdo->prepare("INSERT INTO accounting_books(id,tenant_id,code,title,book_mode,currency,fiscal_year,is_default,status) VALUES(?,?,'main','دفتر اصلی','hybrid','IRR',?,1,'active')")
+            ->execute([$bookId,$tenantId,$fiscalYear]);
+
+        $periodBytes = random_bytes(16);
+        $periodBytes[6] = chr((ord($periodBytes[6]) & 0x0f) | 0x40);
+        $periodBytes[8] = chr((ord($periodBytes[8]) & 0x3f) | 0x80);
+        $periodId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($periodBytes), 4));
+        $pdo->prepare('INSERT INTO accounting_fiscal_periods(id,tenant_id,book_id,code,title,starts_on,ends_on,status) VALUES(?,?,?,?,?,?,?,?)')
+            ->execute([$periodId,$tenantId,$bookId,(string)$fiscalYear,'دوره مالی '.$fiscalYear,$fiscalYear.'-01-01',$fiscalYear.'-12-31','open']);
+
         $config = [
             'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'otp_pepper'=>bin2hex(random_bytes(32)),'timezone'=>'Asia/Tehran'],
             'sms'=>['kavenegar_api_key'=>$smsKey,'kavenegar_sender'=>$smsSender],
