@@ -43,8 +43,8 @@ final class Identity {
     $groups=$db->query('SELECT g.id,g.group_key,g.title,g.description,g.is_active,COUNT(gm.user_id) member_count FROM identity_groups g LEFT JOIN identity_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.title')->fetchAll();
     $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
    }else{
-    $q=$db->prepare('SELECT g.id,g.group_key,g.title,g.description,g.is_active,1 member_count FROM identity_groups g JOIN identity_group_members gm ON gm.group_id=g.id WHERE gm.user_id=? ORDER BY g.title');$q->execute([$u['id']]);$groups=$q->fetchAll();
-    $q=$db->prepare('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.user_id=? ORDER BY gm.group_id');$q->execute([$u['id']]);$members=$q->fetchAll();
+    $q=$db->prepare('SELECT g.id,g.group_key,g.title,g.description,g.is_active,1 member_count FROM identity_groups g JOIN identity_group_members gm ON gm.group_id=g.id WHERE gm.user_id=? AND g.tenant_id=? ORDER BY g.title');$q->execute([$u['id'],$u['tenantId']??'']);$groups=$q->fetchAll();
+    $q=$db->prepare('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id JOIN identity_groups g ON g.id=gm.group_id WHERE gm.user_id=? AND g.tenant_id=? ORDER BY gm.group_id');$q->execute([$u['id'],$u['tenantId']??'']);$members=$q->fetchAll();
    }
    $loginSql=$admin?'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events ORDER BY occurred_at DESC LIMIT 100':'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events WHERE user_id=? ORDER BY occurred_at DESC LIMIT 100';
    $loginQ=$db->prepare($loginSql);$loginQ->execute($admin?[]:[$u['id']]);$logins=$loginQ->fetchAll();
@@ -86,15 +86,18 @@ final class Identity {
    $q=$db->prepare($sql);$q->execute(self::admin($u)?[$m[1]]:[$m[1],$u['id']]);if(!$q->rowCount())Response::json(['error'=>'نشست فعال پیدا نشد یا اجازه لغو آن را ندارید'],404);Audit::record($u,'identity.session.revoked','session',$m[1]);Response::json(['ok'=>true]);
   }
   if($path==='/api/identity/groups'&&$method==='POST'){
-   self::guard($r,'identity.users.write');$b=$r->json();$key=(string)($b['groupKey']??'');$title=trim((string)($b['title']??''));
+   $actor=self::guard($r,'identity.users.write');$b=$r->json();$key=(string)($b['groupKey']??'');$title=trim((string)($b['title']??''));
+   $tenantId=self::admin($actor)?(isset($b['tenantId'])?(string)$b['tenantId']:null):(string)($actor['tenantId']??'');
+   if(!self::admin($actor)&&$tenantId==='')Response::json(['error'=>'سازمان فعال برای ایجاد گروه مشخص نیست'],409);
+   if($tenantId!==null){$t=$db->prepare("SELECT 1 FROM tenants WHERE id=? AND status='active'");$t->execute([$tenantId]);if(!$t->fetchColumn())Response::json(['error'=>'سازمان فعال معتبر نیست'],400);}
    if(!preg_match('/^[a-z][a-z0-9_-]{1,40}$/D',$key)||$title==='')Response::json(['error'=>'شناسه گروه یا عنوان نامعتبر است'],400);
-   try{$q=$db->prepare('INSERT INTO identity_groups(group_key,title,description) VALUES(?,?,?)');$q->execute([$key,$title,trim((string)($b['description']??''))]);$groupId=(int)$db->lastInsertId();Audit::record(self::user(),'identity.group.created','group',(string)$groupId,['groupKey'=>$key]);Response::json(['id'=>$groupId,'group_key'=>$key,'title'=>$title],201);}
+   try{$q=$db->prepare('INSERT INTO identity_groups(tenant_id,group_key,title,description) VALUES(?,?,?,?)');$q->execute([$tenantId,$key,$title,trim((string)($b['description']??''))]);$groupId=(int)$db->lastInsertId();Audit::record(self::user(),'identity.group.created','group',(string)$groupId,['groupKey'=>$key]);Response::json(['id'=>$groupId,'group_key'=>$key,'title'=>$title],201);}
    catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'این شناسه گروه قبلاً ثبت شده است'],409);throw $e;}
   }
   if(preg_match('#^/api/identity/groups/([0-9]+)/members$#D',$path,$m)&&$method==='POST'){
    self::guard($r,'identity.users.write');$userId=(string)($r->json()['userId']??'');
    if(!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iD',$userId))Response::json(['error'=>'شناسه کاربر معتبر نیست'],400);
-   $q=$db->prepare('SELECT id FROM identity_groups WHERE id=? AND is_active=1');$q->execute([(int)$m[1]]);if(!$q->fetch())Response::json(['error'=>'گروه فعال پیدا نشد'],404);
+   $actor=Auth::user()??[];$groupSql=self::admin($actor)?'SELECT id FROM identity_groups WHERE id=? AND is_active=1':'SELECT id FROM identity_groups WHERE id=? AND tenant_id=? AND is_active=1';$q=$db->prepare($groupSql);$q->execute(self::admin($actor)?[(int)$m[1]]:[(int)$m[1],(string)($actor['tenantId']??'')]);if(!$q->fetch())Response::json(['error'=>'گروه فعال در سازمان شما پیدا نشد'],404);
    $actor=Auth::user()??[];
    if(!self::admin($actor)&&!self::sameTenantUser($actor,$userId))Response::json(['error'=>'کاربر در سازمان فعال شما نیست'],404);
    $q=$db->prepare('SELECT id FROM users WHERE id=?');$q->execute([$userId]);if(!$q->fetch())Response::json(['error'=>'کاربر پیدا نشد'],404);
