@@ -1,0 +1,44 @@
+name: Release kit validation
+
+on:
+  pull_request:
+    paths:
+      - "release/**"
+      - "scripts/release/**"
+      - ".github/workflows/release-kit-validation.yml"
+      - "package.json"
+  push:
+    branches:
+      - main
+      - "feature/release-versioning-installers-v1"
+    paths:
+      - "release/**"
+      - "scripts/release/**"
+      - ".github/workflows/release-kit-validation.yml"
+      - "package.json"
+
+jobs:
+  validate-release-kit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check central and package versions
+        run: |
+          node -e 'const a=require("./release/version.json"); const b=require("./package.json"); if(a.version!==b.version) throw new Error("release/version.json and package.json versions differ"); console.log("Version",a.version)'
+      - name: Syntax-check release tools
+        run: |
+          node --check scripts/release/validate-manifest.mjs
+          node --check scripts/release/package-update.mjs
+      - name: Validate example manifest
+        run: node scripts/release/validate-manifest.mjs release/update-manifest.example.json
+      - name: Build and inspect example update archive
+        run: |
+          mkdir -p "$RUNNER_TEMP/naf-release-test"
+          node scripts/release/package-update.mjs release/update-manifest.example.json "$RUNNER_TEMP/naf-release-test"
+          unzip -t "$RUNNER_TEMP/naf-release-test/negar-azin-fadak-update-0.1.1.zip"
+          unzip -l "$RUNNER_TEMP/naf-release-test/negar-azin-fadak-update-0.1.1.zip"
+      - name: Inspect committed release kit ZIP
+        run: unzip -t release/packages/negar-azin-fadak-release-management-kit-0.1.0.zip
