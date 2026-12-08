@@ -92,10 +92,25 @@ router.delete("/api/platform/modules/15-menu-builder/records/:id",requireAuth,re
 });
 
 router.patch("/api/dashboard/menu-items/:id",requireAuth,requirePermission("menus:manage"),async(req:Request,res:Response)=>{
- const {title,path,permission,parentId,children}=req.body||{};
+ const body=req.body&&typeof req.body==="object"&&!Array.isArray(req.body)?req.body:{};
+ const has=(key:string)=>Object.prototype.hasOwnProperty.call(body,key);
+ for(const key of ["title","path"]){
+  if(has(key)&&typeof body[key]!=="string")return res.status(400).json({error:"مقدار "+key+" باید متن باشد"});
+ }
+ if(has("permission")&&body.permission!==null&&typeof body.permission!=="string")return res.status(400).json({error:"مجوز منو نامعتبر است"});
+ if(has("parentId")&&body.parentId!==null&&typeof body.parentId!=="string"&&typeof body.parentId!=="number")return res.status(400).json({error:"شناسه منوی والد نامعتبر است"});
+ if(has("children")&&!Array.isArray(body.children))return res.status(400).json({error:"ساختار زیرمنوها باید آرایه باشد"});
+ if(!["title","path","permission","parentId","children"].some(has))return res.status(400).json({error:"هیچ فیلدی برای ویرایش ارسال نشده است"});
+ if(has("parentId")&&body.parentId!==null){
+  const parent=await query("select id from menu_items where id=$1",[body.parentId]);
+  if(!parent.rowCount)return res.status(400).json({error:"منوی والد پیدا نشد"});
+  if(String(parent.rows[0].id)===String(req.params.id))return res.status(409).json({error:"یک منو نمی‌تواند والد خودش باشد"});
+  const cycle=await query("with recursive descendants(id) as (select id from menu_items where parent_id=$1 union select mi.id from menu_items mi join descendants d on mi.parent_id=d.id) select 1 from descendants where id=$2 limit 1",[body.parentId,req.params.id]);
+  if(cycle.rowCount)return res.status(409).json({error:"انتقال منو باعث ایجاد چرخه در ساختار والد و فرزند می‌شود"});
+ }
  const r=await query(
-  "update menu_items set title=coalesce($1,title),path=coalesce($2,path),permission=$3,parent_id=$4,children=coalesce($5,children),updated_at=now() where id=$6 returning *",
-  [title,path,permission??null,parentId??null,children??[],req.params.id]
+  "update menu_items set title=case when $1 then $2 else title end,path=case when $3 then $4 else path end,permission=case when $5 then $6 else permission end,parent_id=case when $7 then $8 else parent_id end,children=case when $9 then $10::jsonb else children end,updated_at=now() where id=$11 returning *",
+  [has("title"),body.title??null,has("path"),body.path??null,has("permission"),body.permission??null,has("parentId"),body.parentId??null,has("children"),has("children")?JSON.stringify(body.children):null,req.params.id]
  );
  if(!r.rowCount)return res.status(404).json({error:"آیتم منو پیدا نشد"});
  res.json(r.rows[0]);
