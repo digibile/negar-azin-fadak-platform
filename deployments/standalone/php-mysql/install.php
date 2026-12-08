@@ -85,6 +85,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare('INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)')
             ->execute([$adminId,$tenantId]);
 
+        $organizationBytes = random_bytes(16);
+        $organizationBytes[6] = chr((ord($organizationBytes[6]) & 0x0f) | 0x40);
+        $organizationBytes[8] = chr((ord($organizationBytes[8]) & 0x3f) | 0x80);
+        $organizationId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($organizationBytes), 4));
+        $organizationName = 'پلتفرم بیزینس نگار آذین فدک ایران';
+        $pdo->prepare("INSERT INTO organizations(id,tenant_id,code,name,organization_type,status) VALUES(?,?,'naf-iran',?,'company','active')")
+            ->execute([$organizationId,$tenantId,$organizationName]);
+
+        $entityBytes = random_bytes(16);
+        $entityBytes[6] = chr((ord($entityBytes[6]) & 0x0f) | 0x40);
+        $entityBytes[8] = chr((ord($entityBytes[8]) & 0x3f) | 0x80);
+        $entityId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($entityBytes), 4));
+        $pdo->prepare("INSERT INTO organization_entities(id,tenant_id,organization_id,entity_type,code,name,status,metadata) VALUES(?,?,?,'company','naf-iran',?,'active','{}')")
+            ->execute([$entityId,$tenantId,$organizationId,$organizationName]);
+
         $config = [
             'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'otp_pepper'=>bin2hex(random_bytes(32)),'timezone'=>'Asia/Tehran'],
             'sms'=>['kavenegar_api_key'=>$smsKey,'kavenegar_sender'=>$smsSender],
