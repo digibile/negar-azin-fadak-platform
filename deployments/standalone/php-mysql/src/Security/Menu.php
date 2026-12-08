@@ -220,8 +220,8 @@ final class Menu
             $sort = filter_var($data['order-index'] ?? 0,FILTER_VALIDATE_INT);
             $active = (string)($data['status'] ?? 'غیرفعال') === 'فعال';
             try {
-                $q = $db->prepare('UPDATE menu_items SET title=?,menu_key=?,parent_id=?,path=?,icon=?,sort_order=?,permission=?,is_active=?,updated_at=UTC_TIMESTAMP() WHERE id=?');
-                $q->execute([$title !== '' ? $title : (string)($data['menu-title'] ?? ''),$key,$parentId,$pathValue,$icon !== '' ? $icon : null,$sort === false ? 0 : $sort,$permission !== '' ? $permission : null,$active ? 1 : 0,$id]);
+                $q = $db->prepare('UPDATE menu_items SET title=COALESCE(?,title),menu_key=?,parent_id=?,path=?,icon=?,sort_order=?,permission=?,is_active=?,updated_at=UTC_TIMESTAMP() WHERE id=?');
+                $q->execute([$title !== '' ? $title : (trim((string)($data['menu-title'] ?? '')) !== '' ? trim((string)$data['menu-title']) : null),$key,$parentId,$pathValue,$icon !== '' ? $icon : null,$sort === false ? 0 : $sort,$permission !== '' ? $permission : null,$active ? 1 : 0,$id]);
             } catch (\PDOException $e) {
                 if ($e->getCode() === '23000') Response::json(['error'=>'این کلید منو قبلاً ثبت شده است'],409);
                 throw $e;
@@ -281,6 +281,8 @@ final class Menu
             if ($sort === false || $sort === null) Response::json(['error'=>'ترتیب منو نامعتبر است'],400);
             $id=(int)$match[1];
             $parent = array_key_exists('parentId',$body) ? ($body['parentId']===null?null:(int)$body['parentId']) : null;
+            $shared = array_key_exists('shared',$body) ? (bool)$body['shared'] : true;
+            $visible = array_key_exists('visible',$body) ? (bool)$body['visible'] : true;
             self::ensureNoCycle($id,$parent);
             $db->beginTransaction();
             try {
@@ -289,22 +291,24 @@ final class Menu
                 if(!$q->fetchColumn()){$db->rollBack();Response::json(['error'=>'آیتم منو پیدا نشد'],404);}
                 $db->prepare('UPDATE menu_items SET parent_id=?,updated_at=UTC_TIMESTAMP() WHERE id=?')->execute([$parent,$id]);
                 $q=$db->prepare('INSERT INTO menu_item_panels(menu_item_id,panel_code,is_shared,sort_order,is_visible) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE is_shared=VALUES(is_shared),sort_order=VALUES(sort_order),is_visible=VALUES(is_visible)');
-                $q->execute([$id,$panel,!empty($body['shared'])?1:0,$sort,!empty($body['visible'])?1:0]);
+                $q->execute([$id,$panel,$shared?1:0,$sort,$visible?1:0]);
                 $db->commit();
             } catch (\Throwable $e) {
                 if($db->inTransaction())$db->rollBack();
                 throw $e;
             }
             Audit::record(self::uuidActor($actor),'menu.item.moved','menu-item',(string)$id,['panel'=>$panel,'sortOrder'=>$sort,'parentId'=>$parent]);
-            Response::json(['ok'=>true,'id'=>$id,'panel'=>$panel,'sortOrder'=>$sort,'parentId'=>$parent,'shared'=>!empty($body['shared']),'visible'=>!empty($body['visible'])]);
+            Response::json(['ok'=>true,'id'=>$id,'panel'=>$panel,'sortOrder'=>$sort,'parentId'=>$parent,'shared'=>$shared,'visible'=>$visible]);
         }
 
         if (preg_match('#^/api/dashboard/menu-items/([0-9]+)/panels/([a-zA-Z0-9_-]+)$#D',$path,$match) && $method==='PATCH') {
             $actor=self::guard($request,'menus:manage');
             $body=$request->json();
             $sort=filter_var($body['sortOrder']??0,FILTER_VALIDATE_INT);
+            $shared=array_key_exists('shared',$body)?(bool)$body['shared']:true;
+            $visible=array_key_exists('visible',$body)?(bool)$body['visible']:true;
             $q=$db->prepare('INSERT INTO menu_item_panels(menu_item_id,panel_code,is_shared,sort_order,is_visible) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE is_shared=VALUES(is_shared),sort_order=VALUES(sort_order),is_visible=VALUES(is_visible)');
-            $q->execute([(int)$match[1],$match[2],!empty($body['shared'])?1:0,$sort===false?0:$sort,!empty($body['visible'])?1:0]);
+            $q->execute([(int)$match[1],$match[2],$shared?1:0,$sort===false?0:$sort,$visible?1:0]);
             Audit::record(self::uuidActor($actor),'menu.item.panel_updated','menu-item',(string)$match[1],['panel'=>$match[2]]);
             Response::json(['ok'=>true]);
         }
