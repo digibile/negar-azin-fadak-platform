@@ -243,7 +243,7 @@ jobs:
           php deployments/standalone/php-mysql/tests/tenant-context.php
           php deployments/standalone/php-mysql/tests/auth-tenant-context.php
           mysql -h127.0.0.1 -usookar -p"$DB_PASSWORD" sookar <<'SQL'
-          SET @accounting_test_tenant=(SELECT id FROM tenants WHERE status='active' ORDER BY created_at,id LIMIT 1);
+          SET @accounting_test_tenant=(SELECT id FROM tenants WHERE status='active' ORDER BY created_at LIMIT 1);
           INSERT INTO accounting_books(id,tenant_id,code,title,book_mode,currency,fiscal_year,is_default,status)
           SELECT UUID(),@accounting_test_tenant,'main','دفتر اصلی','hybrid','IRR',YEAR(UTC_DATE()),1,'active'
           WHERE @accounting_test_tenant IS NOT NULL;
