@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($host === '' || $name === '' || $user === '' || $port < 1 || $port > 65535) throw new RuntimeException('اطلاعات اتصال پایگاه داده کامل نیست.');
         if (!preg_match('/^[A-Za-z0-9._:-]{1,255}$/D', $host)) throw new RuntimeException('نام میزبان پایگاه داده نامعتبر است.');
         if (!preg_match('/^[A-Za-z0-9_$-]{1,64}$/D', $name)) throw new RuntimeException('نام پایگاه داده نامعتبر است.');
-        if (strlen($user) > 128 || str_contains($user, "\\0")) throw new RuntimeException('نام کاربر پایگاه داده نامعتبر است.');
+        if (strlen($user) > 128 || str_contains($user, "\0")) throw new RuntimeException('نام کاربر پایگاه داده نامعتبر است.');
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) throw new RuntimeException('ایمیل مدیر معتبر نیست.');
         if (strlen($adminPass) < 12) throw new RuntimeException('گذرواژه مدیر باید حداقل ۱۲ نویسه باشد.');
         if (strlen($adminName) < 2) throw new RuntimeException('نام مدیر معتبر نیست.');
