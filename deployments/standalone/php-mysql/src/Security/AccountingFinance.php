@@ -50,6 +50,16 @@ final class AccountingFinance
     {
         $q=Database::connection()->prepare("SELECT 1 FROM {$table} WHERE id=? AND tenant_id=? LIMIT 1");$q->execute([$id,$tenantId]);return (bool)$q->fetchColumn();
     }
+    private static function accountBelongsToBook(string $accountId,string $bookId,string $tenantId): bool
+    {
+        $q=Database::connection()->prepare("SELECT 1 FROM ledger_accounts WHERE id=? AND tenant_id=? AND status='active' AND is_active=1 AND is_postable=1 AND (book_id IS NULL OR book_id=?) LIMIT 1");
+        $q->execute([$accountId,$tenantId,$bookId]);return (bool)$q->fetchColumn();
+    }
+    private static function activeCostCenter(string $centerId,string $tenantId): bool
+    {
+        $q=Database::connection()->prepare("SELECT 1 FROM accounting_cost_centers WHERE id=? AND tenant_id=? AND status='active' LIMIT 1");
+        $q->execute([$centerId,$tenantId]);return (bool)$q->fetchColumn();
+    }
     private static function amount(mixed $value): ?string
     {
         if(!is_string($value)&&!is_int($value)&&!is_float($value))return null;
@@ -171,8 +181,8 @@ final class AccountingFinance
                 $dMinor=self::minorUnits($d);$crMinor=self::minorUnits($cr);
                 $dPositive=self::compareUnsigned($dMinor,'0')>0;$creditPositive=self::compareUnsigned($crMinor,'0')>0;
                 if($dPositive===$creditPositive)Response::json(['error'=>'هر ردیف باید فقط بدهکار یا بستانکار باشد'],400);
-                if(!self::belongs('ledger_accounts',$account,(string)$t['id']))Response::json(['error'=>'حساب ردیف سند معتبر نیست'],400);
-                if($center&&!self::belongs('accounting_cost_centers',$center,(string)$t['id']))Response::json(['error'=>'مرکز هزینه ردیف سند معتبر نیست'],400);
+                if(!self::accountBelongsToBook($account,$book,(string)$t['id']))Response::json(['error'=>'حساب ردیف سند فعال، قابل ثبت یا متعلق به دفتر انتخاب‌شده نیست'],400);
+                if($center&&!self::activeCostCenter($center,(string)$t['id']))Response::json(['error'=>'مرکز هزینه ردیف سند فعال یا معتبر نیست'],400);
                 $debitMinor=self::addUnsigned($debitMinor,$dMinor);$creditMinor=self::addUnsigned($creditMinor,$crMinor);
                 $normalized[]=['account'=>$account,'center'=>$center,'debit'=>$d,'credit'=>$cr,'description'=>self::clean($line['description']??null)??'','dimensions'=>json_encode($line['dimensions']??new \stdClass(),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)];
             }
@@ -202,8 +212,8 @@ final class AccountingFinance
             if(!in_array($status,$flow[$old['status']]??[],true))Response::json(['error'=>'تغییر وضعیت سند مجاز نیست'],409);
             if($status==='posted'){
                 if($old['period_id']){$q=$db->prepare("SELECT status FROM accounting_fiscal_periods WHERE id=? AND tenant_id=?");$q->execute([$old['period_id'],$t['id']]);if($q->fetchColumn()!=='open')Response::json(['error'=>'دوره مالی بسته یا قفل شده است'],409);}
-                $q=$db->prepare('SELECT COALESCE(SUM(debit),0) AS debit,COALESCE(SUM(credit),0) AS credit,COUNT(*) AS line_count,(COALESCE(SUM(debit),0)=COALESCE(SUM(credit),0)) AS is_balanced FROM accounting_document_lines WHERE document_id=?');$q->execute([$id]);$totals=$q->fetch();
-                if((int)$totals['line_count']<2||(string)$totals['is_balanced']!=='1'||(string)$totals['debit']==='0.00')Response::json(['error'=>'سند نامتوازن است و قابل قطعی‌کردن نیست'],409);
+                $q=$db->prepare('SELECT COALESCE(SUM(debit),0) AS debit,COALESCE(SUM(credit),0) AS credit,COUNT(*) AS line_count,(COALESCE(SUM(debit),0)=COALESCE(SUM(credit),0)) AS is_balanced,(COALESCE(SUM(debit),0)>0) AS has_debit FROM accounting_document_lines WHERE document_id=?');$q->execute([$id]);$totals=$q->fetch();
+                if((int)$totals['line_count']<2||(string)$totals['is_balanced']!=='1'||(string)$totals['has_debit']!=='1')Response::json(['error'=>'سند نامتوازن است و قابل قطعی‌کردن نیست'],409);
             }
             $q=$db->prepare("UPDATE accounting_documents SET status=?,approved_by=CASE WHEN ?='approved' THEN ? ELSE approved_by END,posted_by=CASE WHEN ?='posted' THEN ? ELSE posted_by END,posted_at=CASE WHEN ?='posted' THEN UTC_TIMESTAMP() ELSE posted_at END,updated_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?");
             $q->execute([$status,$status,$user['id'],$status,$user['id'],$status,$id,$t['id']]);$q=$db->prepare('SELECT * FROM accounting_documents WHERE id=?');$q->execute([$id]);$row=$q->fetch();self::audit($user,(string)$t['id'],'accounting_document',$id,'status',$old,$row);Response::json($row);
