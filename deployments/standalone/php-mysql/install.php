@@ -48,11 +48,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo = new PDO($dsn, $user, $pass, [PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION, PDO::ATTR_EMULATE_PREPARES=>false]);
         $sql = file_get_contents($root.'/database/install.sql');
         if ($sql === false) throw new RuntimeException('فایل ساختار پایگاه داده پیدا نشد.');
-        foreach (preg_split('/;\\s*(?:\\r?\\n|$)/', trim($sql)) as $statement) {
+        foreach (preg_split('/;\s*(?:\r?\n|$)/', trim($sql)) as $statement {
             $statement = trim($statement);
             if ($statement !== '') $pdo->exec($statement);
         }
-        $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;\n        $hash = password_hash($adminPass, $algo);\n        if (!is_string($hash) || $hash === '') throw new RuntimeException('ساخت گذرواژه مدیر ناموفق بود.');
+        $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
+        $hash = password_hash($adminPass, $algo);
+        if (!is_string($hash) || $hash === '') throw new RuntimeException('ساخت گذرواژه مدیر ناموفق بود.');
         $uuidBytes = random_bytes(16);
         $uuidBytes[6] = chr((ord($uuidBytes[6]) & 0x0f) | 0x40);
         $uuidBytes[8] = chr((ord($uuidBytes[8]) & 0x3f) | 0x80);
@@ -75,7 +77,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $done = true;
         unset($pass, $adminPass);
     } catch (Throwable $e) {
-        $error = $e->getMessage();
+        error_log('[sookar-installer] ' . $e::class . ': ' . $e->getMessage());
+        $error = $e instanceof PDOException
+            ? 'اتصال یا ساخت پایگاه داده ناموفق بود. میزبان، نام دیتابیس، کاربر و دسترسی‌ها را بررسی کنید.'
+            : $e->getMessage();
     }
 }
 
