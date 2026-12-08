@@ -390,6 +390,7 @@ jobs:
           test -s "$STAGE/var/config.php"
           test -s "$STAGE/var/installed.lock"
           MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM users WHERE email='browser-install@example.invalid' AND role='admin' AND status='active'" | grep -qx '1'
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM tenants t JOIN user_tenants ut ON ut.tenant_id=t.id WHERE t.code='sookar' AND ut.user_id=(SELECT id FROM users WHERE email='browser-install@example.invalid') AND ut.is_default=1" | grep -qx '1'
           curl -fsS http://127.0.0.1:8089/health | grep -q '"status":"ok"'
           curl -fsS http://127.0.0.1:8089/install.php >/tmp/sookar-installer-locked.html
           grep -q 'سوکار قبلاً نصب شده است' /tmp/sookar-installer-locked.html
