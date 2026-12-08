@@ -128,6 +128,37 @@ jobs:
           bash -n deployments/standalone/node-postgres/upgrade.sh
           bash -n deployments/standalone/node-postgres/restore.sh
           docker compose -f docker-compose.production.yml config --quiet
+      - name: Build and boot the actual production Compose stack
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'docker compose -f docker-compose.production.yml down -v --remove-orphans || true' EXIT
+          cat > .env <<'EOF'
+          POSTGRES_DB=negara_fadak
+          POSTGRES_USER=platform
+          POSTGRES_PASSWORD=ci-only-password
+          DATABASE_URL=postgresql://platform:ci-only-password@postgres:5432/negara_fadak
+          JWT_SECRET=ci-only-secret-not-for-production
+          ADMIN_EMAIL=ci-admin@example.invalid
+          ADMIN_PASSWORD=CI-only-password-123
+          PUBLIC_ORIGIN=https://example.invalid
+          WEB_PORT=3300
+          NODE_ENV=production
+          EOF
+          chmod 600 .env
+          docker compose -f docker-compose.production.yml up -d --build
+          for attempt in $(seq 1 90); do
+            if curl --fail --silent http://127.0.0.1:4000/health >/dev/null; then break; fi
+            sleep 4
+          done
+          curl --fail --silent http://127.0.0.1:4000/health
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3300/health >/dev/null; then break; fi
+            sleep 3
+          done
+          curl --fail --silent http://127.0.0.1:3300/health
+          curl --fail --silent http://127.0.0.1:3300/ > /dev/null
+          docker compose -f docker-compose.production.yml ps
       - name: Assemble offline-source installation ZIP
         shell: bash
         run: |
