@@ -154,3 +154,163 @@ INSERT INTO schema_migrations(version) VALUES('0004_audit_events') ON DUPLICATE 
 
 INSERT INTO schema_migrations(version) VALUES('0005_tenant_scoped_identity_groups') ON DUPLICATE KEY UPDATE version=VALUES(version);
 
+
+CREATE TABLE IF NOT EXISTS menu_items (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  menu_key VARCHAR(120) NULL UNIQUE,
+  parent_id BIGINT UNSIGNED NULL,
+  title VARCHAR(190) NOT NULL,
+  path VARCHAR(500) NOT NULL,
+  icon VARCHAR(120) NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  permission VARCHAR(120) NULL,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  children JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_menu_items_parent FOREIGN KEY(parent_id) REFERENCES menu_items(id) ON DELETE RESTRICT,
+  INDEX idx_menu_items_parent_sort(parent_id,is_active,sort_order),
+  INDEX idx_menu_items_permission(permission,is_active)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS menu_item_panels (
+  menu_item_id BIGINT UNSIGNED NOT NULL,
+  panel_code VARCHAR(80) NOT NULL,
+  is_shared TINYINT(1) NOT NULL DEFAULT 1,
+  sort_order INT NOT NULL DEFAULT 0,
+  is_visible TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY(menu_item_id,panel_code),
+  CONSTRAINT fk_menu_item_panels_item FOREIGN KEY(menu_item_id) REFERENCES menu_items(id) ON DELETE CASCADE,
+  INDEX idx_menu_item_panels_panel(panel_code,is_visible,sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO identity_roles(role_key,title,description,is_system) VALUES
+('manager','مدیر اجرایی','مدیریت عملیات سازمانی',1)
+ON DUPLICATE KEY UPDATE title=VALUES(title);
+
+INSERT INTO identity_permissions(permission_key,title,module_key,action,description) VALUES
+('menus:manage','مدیریت منوها','menus','manage','ساختار و چیدمان منوی مرکزی سازمان'),
+('modules:command-center:read','مشاهده پنل مدیریت','command-center','read','مشاهده پنل مدیریت'),
+('modules:governance:read','مشاهده سازمان‌ها','governance','read','مشاهده ساختار سازمانی'),
+('modules:identity:read','مشاهده هویت و دسترسی','identity','read','مشاهده کاربران و دسترسی‌ها'),
+('modules:customer-360:read','مشاهده مشتریان','customer-360','read','مشاهده پرونده مشتری'),
+('modules:smart-calendar:read','مشاهده تقویم','smart-calendar','read','مشاهده تقویم هوشمند'),
+('modules:business-rules:read','مشاهده قوانین','business-rules','read','مشاهده قواعد کسب‌وکار'),
+('modules:sla:read','مشاهده تعهدات خدمت','sla','read','مشاهده SLA'),
+('modules:accounting-finance:read','مشاهده حسابداری و مالی','accounting-finance','read','مشاهده پنل مالی'),
+('modules:09-commerce-stores:read','مشاهده تجارت و فروشگاه‌ها','09-commerce-stores','read','مشاهده تجارت و فروشگاه‌ها')
+ON DUPLICATE KEY UPDATE title=VALUES(title),module_key=VALUES(module_key),action=VALUES(action),is_active=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1
+FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key IN (
+  'menus:manage','modules:command-center:read','modules:governance:read','modules:identity:read',
+  'modules:customer-360:read','modules:smart-calendar:read','modules:business-rules:read',
+  'modules:sla:read','modules:accounting-finance:read','modules:09-commerce-stores:read'
+)
+WHERE r.role_key='admin'
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT 'manager',p.permission_key,1
+FROM identity_permissions p
+WHERE p.permission_key IN (
+  'modules:command-center:read','modules:governance:read','modules:identity:read',
+  'modules:customer-360:read','modules:smart-calendar:read','modules:business-rules:read',
+  'modules:sla:read','modules:accounting-finance:read','modules:09-commerce-stores:read'
+)
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO menu_items(menu_key,title,path,sort_order,permission,children,is_active,parent_id) VALUES
+('01-dashboard','پنل مدیریت','/admin',1,'modules:command-center:read','[]',1,NULL),
+('02-organizations','پنل سازمان‌ها و شرکت‌ها','/modules/?code=02-organizations',2,'modules:governance:read','[]',1,NULL),
+('03-users-access','پنل کاربران، نقش‌ها و دسترسی‌ها','/modules/?code=03-users-access',3,'modules:identity:read','[]',1,NULL),
+('04-customers-360','پنل مشتریان و پرونده ۳۶۰','/modules/?code=04-customers-360',4,'modules:customer-360:read','[]',1,NULL),
+('05-smart-calendar','پنل تقویم هوشمند','/modules/?code=05-smart-calendar',5,'modules:smart-calendar:read','[]',1,NULL),
+('06-business-rules','پنل قوانین کسب‌وکار','/modules/?code=06-business-rules',6,'modules:business-rules:read','[]',1,NULL),
+('07-sla','پنل مدیریت SLA','/modules/?code=07-sla',7,'modules:sla:read','[]',1,NULL),
+('08-accounting-finance','پنل حسابداری و مالی','/modules/?code=08-accounting-finance',8,'modules:accounting-finance:read','[]',1,NULL),
+('09-commerce-stores','پنل تجارت و فروشگاه‌ها','/modules/?code=09-commerce-stores',9,'modules:09-commerce-stores:read','[]',1,NULL),
+('10-domains','پنل مدیریت دامنه‌ها','/modules/?code=09-commerce-stores&panel=domains',10,NULL,'[]',1,NULL),
+('11-merchants','پنل پذیرندگان','/modules/?code=09-commerce-stores&panel=acceptors',11,NULL,'[]',1,NULL),
+('12-sellers','پنل فروشندگان','/modules/?code=09-commerce-stores&panel=sellers',12,NULL,'[]',1,NULL),
+('13-payments-settlement','پنل پرداخت و تسویه','/modules/?code=10-wallet-ledger&panel=payments',13,NULL,'[]',1,NULL),
+('14-form-builder','پنل فرم‌ساز','/modules/?code=16-page-builder&panel=form',14,NULL,'[]',1,NULL),
+('15-menu-builder','پنل منوساز','/modules/?code=16-page-builder&panel=menu',15,NULL,'[]',1,NULL),
+('16-page-builder','پنل صفحه‌ساز','/modules/?code=16-page-builder',16,NULL,'[]',1,NULL),
+('17-frontend-management','پنل مدیریت فرانت‌اند','/modules/?code=16-page-builder&panel=frontend',17,NULL,'[]',1,NULL),
+('18-notifications','پنل اعلان‌ها','/modules/?code=18-notifications',18,NULL,'[]',1,NULL),
+('19-documents-governance','پنل مستندات و حاکمیت اسناد','/modules/?code=19-documents-governance',19,NULL,'[]',1,NULL),
+('20-system-settings','پنل تنظیمات و مدیریت سامانه','/modules/?code=20-system-settings',20,NULL,'[]',1,NULL),
+('21-purchasing-supply','تأمین و خرید','/modules/?code=21-purchasing-supply',21,NULL,'[]',1,NULL),
+('22-sales-revenue','فروش و درآمد','/modules/?code=22-sales-revenue',22,NULL,'[]',1,NULL),
+('23-inventory-warehouse','انبار و موجودی','/modules/?code=23-inventory-warehouse',23,NULL,'[]',1,NULL),
+('24-production','تولید','/modules/?code=24-production',24,NULL,'[]',1,NULL),
+('25-costing','بهای تمام‌شده','/modules/?code=25-costing',25,NULL,'[]',1,NULL),
+('26-treasury-bank','خزانه و بانک','/modules/?code=26-treasury-bank',26,NULL,'[]',1,NULL),
+('27-receivables','دریافتنی‌ها','/modules/?code=27-receivables',27,NULL,'[]',1,NULL),
+('28-payables','پرداختنی‌ها','/modules/?code=28-payables',28,NULL,'[]',1,NULL),
+('29-wallet-ledger','کیف پول و دفترکل','/modules/?code=29-wallet-ledger',29,NULL,'[]',1,NULL),
+('30-projects-cost-centers','پروژه‌ها و مراکز هزینه','/modules/?code=30-projects-cost-centers',30,NULL,'[]',1,NULL),
+('31-fixed-assets','دارایی‌های ثابت','/modules/?code=31-fixed-assets',31,NULL,'[]',1,NULL),
+('32-tax-e-invoicing','مالیات و صورتحساب الکترونیکی','/modules/?code=32-tax-e-invoicing',32,NULL,'[]',1,NULL),
+('33-budget-financial-control','بودجه و کنترل مالی','/modules/?code=33-budget-financial-control',33,NULL,'[]',1,NULL),
+('34-financial-commitments','تعهدات مالی','/modules/?code=34-financial-commitments',34,NULL,'[]',1,NULL),
+('35-credit-financing','اعتبار و تأمین مالی','/modules/?code=35-credit-financing',35,NULL,'[]',1,NULL),
+('36-loans','تسهیلات','/modules/?code=36-loans',36,NULL,'[]',1,NULL),
+('37-collateral-guarantees','وثایق و تضمین‌ها','/modules/?code=37-collateral-guarantees',37,NULL,'[]',1,NULL),
+('38-collections','وصول مطالبات','/modules/?code=38-collections',38,NULL,'[]',1,NULL),
+('39-human-resources','منابع انسانی','/modules/?code=39-human-resources',39,NULL,'[]',1,NULL),
+('40-ai-finance','هوش مصنوعی مالی','/modules/?code=40-ai-finance',40,NULL,'[]',1,NULL),
+('41-ai-documents-ocr','هوش مصنوعی اسناد و OCR','/modules/?code=41-ai-documents-ocr',41,NULL,'[]',1,NULL),
+('42-audit-internal-control','حسابرسی و کنترل داخلی','/modules/?code=42-audit-internal-control',42,NULL,'[]',1,NULL),
+('43-communication-hub','مرکز ارتباطات','/modules/?code=43-communication-hub',43,NULL,'[]',1,NULL),
+('44-marketing-content','بازاریابی و محتوا','/modules/?code=44-marketing-content',44,NULL,'[]',1,NULL),
+('45-search-analytics','جستجو و تحلیل','/modules/?code=45-search-analytics',45,NULL,'[]',1,NULL),
+('46-unified-applications','درخواست‌های یکپارچه','/modules/?code=46-unified-applications',46,NULL,'[]',1,NULL),
+('47-contracts-legal','قراردادها و امور حقوقی','/modules/?code=47-contracts-legal',47,NULL,'[]',1,NULL),
+('48-shipping-delivery','ارسال و تحویل','/modules/?code=48-shipping-delivery',48,NULL,'[]',1,NULL),
+('49-reconciliation','تطبیق و مغایرت‌گیری','/modules/?code=49-reconciliation',49,NULL,'[]',1,NULL),
+('50-release-health','نسخه و سلامت سامانه','/modules/?code=50-release-health',50,NULL,'[]',1,NULL)
+ON DUPLICATE KEY UPDATE title=VALUES(title),path=VALUES(path),sort_order=VALUES(sort_order),permission=VALUES(permission),is_active=1,updated_at=UTC_TIMESTAMP();
+
+UPDATE menu_items child
+JOIN menu_items parent ON parent.menu_key = CASE child.menu_key
+  WHEN '21-purchasing-supply' THEN '09-commerce-stores'
+  WHEN '22-sales-revenue' THEN '09-commerce-stores'
+  WHEN '23-inventory-warehouse' THEN '09-commerce-stores'
+  WHEN '24-production' THEN '02-organizations'
+  WHEN '25-costing' THEN '08-accounting-finance'
+  WHEN '26-treasury-bank' THEN '08-accounting-finance'
+  WHEN '27-receivables' THEN '08-accounting-finance'
+  WHEN '28-payables' THEN '08-accounting-finance'
+  WHEN '29-wallet-ledger' THEN '13-payments-settlement'
+  WHEN '30-projects-cost-centers' THEN '02-organizations'
+  WHEN '31-fixed-assets' THEN '08-accounting-finance'
+  WHEN '32-tax-e-invoicing' THEN '08-accounting-finance'
+  WHEN '33-budget-financial-control' THEN '08-accounting-finance'
+  WHEN '34-financial-commitments' THEN '08-accounting-finance'
+  WHEN '35-credit-financing' THEN '08-accounting-finance'
+  WHEN '36-loans' THEN '08-accounting-finance'
+  WHEN '37-collateral-guarantees' THEN '08-accounting-finance'
+  WHEN '38-collections' THEN '08-accounting-finance'
+  WHEN '39-human-resources' THEN '02-organizations'
+  WHEN '40-ai-finance' THEN '08-accounting-finance'
+  WHEN '41-ai-documents-ocr' THEN '19-documents-governance'
+  WHEN '42-audit-internal-control' THEN '19-documents-governance'
+  WHEN '43-communication-hub' THEN '18-notifications'
+  WHEN '44-marketing-content' THEN '04-customers-360'
+  WHEN '45-search-analytics' THEN '01-dashboard'
+  WHEN '46-unified-applications' THEN '20-system-settings'
+  WHEN '47-contracts-legal' THEN '19-documents-governance'
+  WHEN '48-shipping-delivery' THEN '09-commerce-stores'
+  WHEN '49-reconciliation' THEN '13-payments-settlement'
+  WHEN '50-release-health' THEN '20-system-settings'
+  ELSE NULL END
+SET child.parent_id=parent.id,child.updated_at=UTC_TIMESTAMP()
+WHERE child.menu_key BETWEEN '21-purchasing-supply' AND '50-release-health';
+
+INSERT INTO schema_migrations(version) VALUES('0006_backend_driven_menu') ON DUPLICATE KEY UPDATE version=VALUES(version);
