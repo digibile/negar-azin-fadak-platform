@@ -164,7 +164,7 @@ final class Organization
             if($org&&!self::belongs('organizations',$org,(string)$t['id']))Response::json(['error'=>'سازمان انتخاب‌شده متعلق به این محدوده نیست'],400);
             if($parent){$q=$db->prepare('SELECT 1 FROM organization_centers WHERE id=? AND tenant_id=? AND center_type=?');$q->execute([$parent,$t['id'],$type]);if(!$q->fetchColumn())Response::json(['error'=>'مرکز والد نامعتبر است'],400);}
             $id=self::uuid();$q=$db->prepare('INSERT INTO organization_centers(id,tenant_id,organization_id,center_type,code,name,parent_id,metadata) VALUES(?,?,?,?,?,?,?,?)');
-            try{$q->execute([$id,$t['id'],$org,$type,$code,$name,$parent,self::json($b['metadata']??[])]);}catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'کد مرکز در این نوع تکراری است'],409);throw $e;}
+            try{$q->execute([$id,$t['id'],$org,$type,$code,$name,$parent,self::json($b['metadata']??new \stdClass())]);}catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'کد مرکز در این نوع تکراری است'],409);throw $e;}
             self::audit($user,(string)$t['id'],'organization.center.created','organization-center',$id,['code'=>$code,'type'=>$type]);$q=$db->prepare('SELECT * FROM organization_centers WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
         }
 
