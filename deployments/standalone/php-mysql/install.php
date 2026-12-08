@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $tenantBytes[6] = chr((ord($tenantBytes[6]) & 0x0f) | 0x40);
         $tenantBytes[8] = chr((ord($tenantBytes[8]) & 0x3f) | 0x80);
         $tenantId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($tenantBytes), 4));
-        $pdo->prepare("INSERT INTO tenants(id,code,name,status) VALUES(?,'sookar','نگار آذین فدک','active')")
+        $pdo->prepare("INSERT INTO tenants(id,code,name,status) VALUES(?,'naf-iran','پلتفرم بیزینس نگار آذین فدک ایران','active')")
             ->execute([$tenantId]);
         $pdo->prepare('INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)')
             ->execute([$adminId,$tenantId]);
