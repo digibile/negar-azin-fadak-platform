@@ -21,7 +21,7 @@ final class Organization
     }
     private static function json(mixed $value): string
     {
-        return json_encode(is_array($value)?$value:[],JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+        return json_encode($value??new \\stdClass(),JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
     }
     private static function context(Request $request): array
     {
@@ -123,7 +123,7 @@ final class Organization
             if($org&&!self::belongs('organizations',$org,(string)$t['id']))Response::json(['error'=>'سازمان انتخاب‌شده متعلق به این محدوده نیست'],400);
             if($parent&&!self::belongs('organization_entities',$parent,(string)$t['id']))Response::json(['error'=>'موجودیت والد متعلق به این محدوده نیست'],400);
             $id=self::uuid();$q=$db->prepare('INSERT INTO organization_entities(id,tenant_id,organization_id,parent_id,entity_type,code,name,address,phone,manager_name,metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
-            $q->execute([$id,$t['id'],$org,$parent,$type,$code,$name,self::clean($b['address']??null),self::clean($b['phone']??null),self::clean($b['managerName']??null),self::json($b['metadata']??[])]);
+            $q->execute([$id,$t['id'],$org,$parent,$type,$code,$name,self::clean($b['address']??null),self::clean($b['phone']??null),self::clean($b['managerName']??null),self::json($b['metadata']??new \\stdClass())]);
             self::audit($user,(string)$t['id'],'organization.entity.created','organization-entity',$id,['code'=>$code,'type'=>$type]);
             $q=$db->prepare('SELECT * FROM organization_entities WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
         }
@@ -209,7 +209,7 @@ final class Organization
             [$user,$t]=self::guard($request);$orgId=$m[1];$key=$m[2];
             if(strlen($key)>120)Response::json(['error'=>'کلید تنظیمات نامعتبر است'],400);
             if(!self::belongs('organizations',$orgId,(string)$t['id']))Response::json(['error'=>'سازمان تنظیمات پیدا نشد'],404);
-            $id=self::uuid();$value=self::json($request->json()['value']??[]);
+            $id=self::uuid();$value=self::json($request->json()['value']??new \\stdClass());
             $q=$db->prepare('INSERT INTO organization_settings(id,tenant_id,organization_id,setting_key,setting_value) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_at=UTC_TIMESTAMP()');
             $q->execute([$id,$t['id'],$orgId,$key,$value]);$q=$db->prepare('SELECT * FROM organization_settings WHERE tenant_id=? AND organization_id=? AND setting_key=?');$q->execute([$t['id'],$orgId,$key]);$row=$q->fetch();
             self::audit($user,(string)$t['id'],'organization.setting.updated','organization-setting',(string)$row['id'],['key'=>$key]);Response::json($row);
