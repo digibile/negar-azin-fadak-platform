@@ -250,7 +250,7 @@ jobs:
           php -S 127.0.0.1:8088 -t public public/index.php >/tmp/sookar-php-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
-          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
+          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8088/health >/tmp/health.json; then break; fi
             sleep 1
@@ -295,33 +295,43 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/organization/overview > /tmp/organization-overview.json
           ROOT_ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/organization-overview.json"),true); if(count($d["organizations"]??[])!==1||count($d["entities"]??[])!==1)exit(1); echo $d["entities"][0]["id"];')"
           test -n "$ROOT_ENTITY_ID"
+          echo ORG_ROOT_ENTITY_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -d '{"code":"ci-org","name":"سازمان آزمون","organizationType":"company"}' \
             http://127.0.0.1:8088/api/organization/organizations > /tmp/org-created.json
           ORG_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/org-created.json"),true); echo $d["id"]??"";')"
           test -n "$ORG_ID"
+          echo ORG_CREATE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -d "{\"organizationId\":\"$ORG_ID\",\"parentId\":\"$ROOT_ENTITY_ID\",\"entityType\":\"department\",\"code\":\"ci-unit\",\"name\":\"واحد آزمون\"}" \
             http://127.0.0.1:8088/api/organization/entities > /tmp/entity-created.json
           ENTITY_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/entity-created.json"),true); echo $d["id"]??"";')"
           test -n "$ENTITY_ID"
+          echo ORG_ENTITY_CREATE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -d "{\"centerType\":\"cost\",\"code\":\"ci-cost\",\"name\":\"مرکز هزینه آزمون\",\"organizationId\":\"$ORG_ID\"}" \
             http://127.0.0.1:8088/api/organization/centers > /tmp/center-created.json
           CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/center-created.json"),true); echo $d["id"]??"";')"
           test -n "$CENTER_ID"
+          echo ORG_CENTER_CREATE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -d "{\"ownerEntityId\":\"$ROOT_ENTITY_ID\",\"ownedEntityId\":\"$ENTITY_ID\",\"ownershipPercent\":100,\"ownershipType\":\"direct\"}" \
             http://127.0.0.1:8088/api/organization/ownership > /tmp/ownership-created.json
           OWNERSHIP_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/ownership-created.json"),true); echo $d["id"]??"";')"
           test -n "$OWNERSHIP_ID"
+          echo ORG_OWNERSHIP_CREATE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
             -X PUT -d '{"value":{"timezone":"Asia/Tehran"}}' \
             "http://127.0.0.1:8088/api/organization/settings/$ORG_ID/ci-timezone" | grep -q 'ci-timezone'
+          echo ORG_SETTINGS_UPSERT_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/ownership/$OWNERSHIP_ID" | grep -q '"ok":true'
+          echo ORG_OWNERSHIP_DELETE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/centers/$CENTER_ID" | grep -q '"ok":true'
+          echo ORG_CENTER_DELETE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/entities/$ENTITY_ID" | grep -q '"ok":true'
+          echo ORG_ENTITY_DELETE_OK
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/organizations/$ORG_ID" | grep -q '"ok":true'
+          echo ORG_DELETE_OK
           echo "PHP_TENANT_SCOPED_ORGANIZATION_CRUD_OK"
           grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
