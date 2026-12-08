@@ -327,6 +327,70 @@ jobs:
           '
           curl -fsS -b /tmp/auditor-cookies.txt -H "X-CSRF-Token: $(php -r '$d=json_decode(file_get_contents("/tmp/auditor-login.json"),true); echo $d["csrfToken"];')" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X POST http://127.0.0.1:8088/api/auth/logout | grep -q '"ok":true'
+      - name: Exercise browser installer against a fresh MySQL database
+        shell: bash
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-root-password
+          INSTALL_DB_PASSWORD: ci-only-installer-password
+        run: |
+          set -Eeuo pipefail
+          MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -h127.0.0.1 -uroot <<'SQL'
+          CREATE DATABASE sookar_installer CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER 'sookar_installer'@'%' IDENTIFIED BY 'ci-only-installer-password';
+          GRANT ALL PRIVILEGES ON sookar_installer.* TO 'sookar_installer'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          STAGE="$RUNNER_TEMP/sookar-browser-installer"
+          mkdir -p "$STAGE"
+          cp -a deployments/standalone/php-mysql/. "$STAGE/"
+          rm -rf "$STAGE/var"
+          cat > "$STAGE/router.php" <<'PHP'
+          <?php
+          $_SERVER['HTTPS'] = 'on';
+          $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH);
+          if ($path === '/install.php') {
+              require __DIR__ . '/install.php';
+              return true;
+          }
+          if ($path === '/health' || str_starts_with((string)$path, '/api/')) {
+              require __DIR__ . '/public/index.php';
+              return true;
+          }
+          return false;
+          PHP
+          php -S 127.0.0.1:8089 -t "$STAGE" "$STAGE/router.php" >/tmp/sookar-installer-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          trap 'status=$?; if [ "$status" -ne 0 ]; then echo "===== BROWSER INSTALLER SERVER LOG ====="; cat /tmp/sookar-installer-server.log || true; fi; exit "$status"' ERR
+          for attempt in $(seq 1 30); do
+            if curl -sS -D /tmp/sookar-installer-headers -o /tmp/sookar-installer-page http://127.0.0.1:8089/install.php; then break; fi
+            sleep 1
+          done
+          grep -q 'نصب آسان سوکار' /tmp/sookar-installer-page
+          SESSION_ID="$(sed -n 's/^Set-Cookie: sookar_install_v2=\([^;]*\).*/\1/ip' /tmp/sookar-installer-headers | tr -d '\r' | head -n1)"
+          test -n "$SESSION_ID"
+          FORM_TOKEN="$(php -r '$s=file_get_contents("/tmp/sookar-installer-page"); if(!preg_match("/name=\\"token\\" value=\\"([a-f0-9]+)\\"/",$s,$m)) exit(1); echo $m[1];')"
+          test -n "$FORM_TOKEN"
+          curl -fsS -H "Cookie: sookar_install_v2=$SESSION_ID" \
+            --data-urlencode "token=$FORM_TOKEN" \
+            --data-urlencode "db_host=127.0.0.1" \
+            --data-urlencode "db_port=3306" \
+            --data-urlencode "db_name=sookar_installer" \
+            --data-urlencode "db_user=sookar_installer" \
+            --data-urlencode "db_password=$INSTALL_DB_PASSWORD" \
+            --data-urlencode "admin_name=Browser Installer Admin" \
+            --data-urlencode "admin_email=browser-install@example.invalid" \
+            --data-urlencode "admin_password=Browser-install-test-123" \
+            http://127.0.0.1:8089/install.php >/tmp/sookar-installer-result.html
+          grep -q 'نصب سوکار نسل دوم انجام شد' /tmp/sookar-installer-result.html
+          test -s "$STAGE/var/config.php"
+          test -s "$STAGE/var/installed.lock"
+          MYSQL_PWD="$INSTALL_DB_PASSWORD" mysql -h127.0.0.1 -usookar_installer sookar_installer -Nse "SELECT COUNT(*) FROM users WHERE email='browser-install@example.invalid' AND role='admin' AND status='active'" | grep -qx '1'
+          curl -fsS http://127.0.0.1:8089/health | grep -q '"status":"ok"'
+          curl -fsS http://127.0.0.1:8089/install.php >/tmp/sookar-installer-locked.html
+          grep -q 'سوکار قبلاً نصب شده است' /tmp/sookar-installer-locked.html
+          echo "SOOKAR_BROWSER_INSTALLER_FRESH_MYSQL_TEST_OK"
+
       - name: Validate installer and SQL package files
         run: |
           test -s deployments/standalone/php-mysql/install.php
