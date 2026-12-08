@@ -7,7 +7,7 @@ use Sookar\Http\Request;
 
 final class Auth
 {
-    public static function login(string $email, string $password): ?array {
+    public static function login(string $email, string $password, ?Request $request = null): ?array {
         $email = strtolower(trim($email));
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || $password === '') return null;
         $db = Database::connection();
@@ -22,8 +22,12 @@ final class Auth
             return null;
         }
         $sessionUser=self::loginUser($user);
-        $db->prepare("INSERT INTO security_login_events(user_id,email,ip_address,user_agent,success,occurred_at) VALUES(?,?,?,?,1,UTC_TIMESTAMP())")
-           ->execute([(string)$user['id'],$email,$ip,$agent]);
+        if ($request !== null) {
+            self::setTenantContext(TenantContext::resolve($request, $sessionUser));
+            $sessionUser = self::user() ?? $sessionUser;
+        }
+        $db->prepare("INSERT INTO security_login_events(user_id,tenant_id,email,ip_address,user_agent,success,occurred_at) VALUES(?,?,?,?,?,1,UTC_TIMESTAMP())")
+           ->execute([(string)$user['id'],$sessionUser['tenantId']??null,$email,$ip,$agent]);
         return $sessionUser;
     }
     public static function loginUser(array $user): array {
