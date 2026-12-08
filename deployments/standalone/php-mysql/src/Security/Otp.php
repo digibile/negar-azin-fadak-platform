@@ -110,8 +110,10 @@ final class Otp
             }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();throw $e;}
             if(!$user)Response::json(['error'=>'حساب فعال و تأییدشده‌ای برای این شماره پیدا نشد'],401);
             Auth::loginUser($user);
-            $db->prepare('INSERT INTO security_login_events(user_id,email,ip_address,user_agent,success) VALUES(?,?,?,?,1)')->execute([$user['id'],$user['email'],$ip,substr((string)($request->header('User-Agent')??''),0,1000)]);
-            Response::json(['user'=>['id'=>$user['id'],'email'=>$user['email'],'fullName'=>$user['full_name'],'role'=>$user['role']],'csrfToken'=>Auth::csrfToken()]);
+            Auth::setTenantContext(TenantContext::resolve($request, $user));
+            $authenticated = Auth::user() ?? $user;
+            $db->prepare('INSERT INTO security_login_events(user_id,tenant_id,email,ip_address,user_agent,success) VALUES(?,?,?,?,?,1)')->execute([$user['id'],$authenticated['tenantId']??null,$user['email'],$ip,substr((string)($request->header('User-Agent')??''),0,1000)]);
+            Response::json(['user'=>['id'=>$user['id'],'email'=>$user['email'],'fullName'=>$user['full_name'],'role'=>$user['role'],'tenantId'=>$authenticated['tenantId']??null],'csrfToken'=>Auth::csrfToken()]);
         }
         return false;
     }
