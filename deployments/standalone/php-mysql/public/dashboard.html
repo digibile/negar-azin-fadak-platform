@@ -61,20 +61,72 @@ function renderOverview(){
   root.append(panel);
 }
 function renderOrganizations(){
-  const root=$('workspace');root.replaceChildren(pageHeader('سازمان‌ها و ساختار سازمانی','مدیریت سازمان‌ها، شرکت‌ها، واحدها و شعب در محدوده فعال.'));
-  const form=node('section','panel');form.append(node('h2','','ثبت سازمان جدید'));
-  const grid=node('form','form-grid');grid.id='organizationForm';
-  const fields=[['code','کد سازمان','text'],['name','نام سازمان','text']];
-  for(const [name,label,type] of fields){const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);grid.append(wrap);}
-  const typeWrap=node('div');typeWrap.append(node('label','','نوع سازمان'));const select=node('select');select.name='organizationType';for(const [v,t] of [['company','شرکت'],['holding','هلدینگ'],['branch','شعبه']]){const o=node('option','',t);o.value=v;select.append(o);}typeWrap.append(select);grid.append(typeWrap);
-  const submit=node('button','btn primary','ثبت سازمان');submit.type='submit';grid.append(submit);
-  grid.addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(grid);try{await api('/api/organization/organizations',{method:'POST',body:JSON.stringify(Object.fromEntries(fd))});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
-  form.append(grid);root.append(form);
-  const list=node('section','panel');list.append(node('h2','','فهرست سازمان‌ها'));
-  if(!organizationData.organizations?.length)list.append(node('div','empty','سازمانی ثبت نشده است.'));
-  else {const tableWrap=node('div','table-wrap'),table=node('table'),thead=node('thead'),hr=node('tr');for(const h of ['کد','نام','نوع','وضعیت','عملیات'])hr.append(node('th','',h));thead.append(hr);table.append(thead);const body=node('tbody');
-    for(const org of organizationData.organizations){const tr=node('tr');for(const value of [org.code,org.name,org.organization_type,org.status])tr.append(node('td','',value));const td=node('td');const del=node('button','btn','حذف');del.addEventListener('click',async()=>{if(!confirm('این سازمان حذف شود؟'))return;try{await api('/api/organization/organizations/'+encodeURIComponent(org.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});td.append(del);tr.append(td);body.append(tr);}table.append(body);tableWrap.append(table);list.append(tableWrap);}
-  root.append(list);
+  const root=$('workspace');root.replaceChildren(pageHeader('سازمان‌ها و ساختار سازمانی','مدیریت سازمان‌ها، شرکت‌ها، واحدها، شعب و مراکز در محدوده فعال.'));
+  const makeSelect=(name,label,options,emptyLabel)=>{
+    const wrap=node('div');wrap.append(node('label','',label));const select=node('select');select.name=name;
+    const empty=node('option','',emptyLabel||'انتخاب کنید');empty.value='';select.append(empty);
+    for(const item of options){const option=node('option','',item.label);option.value=item.value;select.append(option);}
+    wrap.append(select);return {wrap,select};
+  };
+  const makeField=(name,label,type='text')=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);return {wrap,input};};
+  const addPanel=(title)=>{const panel=node('section','panel');panel.append(node('h2','',title));root.append(panel);return panel;};
+
+  const orgPanel=addPanel('ثبت سازمان جدید');
+  const orgForm=node('form','form-grid');
+  const orgCode=makeField('code','کد سازمان'),orgName=makeField('name','نام سازمان');
+  orgForm.append(orgCode.wrap,orgName.wrap);
+  const orgType=makeSelect('organizationType','نوع سازمان',[{value:'company',label:'شرکت'},{value:'holding',label:'هلدینگ'},{value:'branch',label:'شعبه'}],'نوع را انتخاب کنید');
+  orgType.select.value='company';orgForm.append(orgType.wrap);
+  const orgSubmit=node('button','btn primary','ثبت سازمان');orgSubmit.type='submit';orgForm.append(orgSubmit);
+  orgForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/organization/organizations',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(orgForm)))});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
+  orgPanel.append(orgForm);
+
+  const orgList=addPanel('فهرست سازمان‌ها');
+  if(!organizationData.organizations?.length)orgList.append(node('div','empty','سازمانی ثبت نشده است.'));
+  else {const tableWrap=node('div','table-wrap'),table=node('table'),head=node('thead'),hr=node('tr');for(const h of ['کد','نام','نوع','وضعیت','عملیات'])hr.append(node('th','',h));head.append(hr);table.append(head);const body=node('tbody');
+    for(const org of organizationData.organizations){const tr=node('tr');for(const value of [org.code,org.name,org.organization_type,org.status])tr.append(node('td','',value));const td=node('td'),del=node('button','btn','حذف');del.addEventListener('click',async()=>{if(!confirm('این سازمان حذف شود؟'))return;try{await api('/api/organization/organizations/'+encodeURIComponent(org.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});td.append(del);tr.append(td);body.append(tr);}table.append(body);tableWrap.append(table);orgList.append(tableWrap);}
+
+  const entities=organizationData.entities||[];
+  const entityPanel=addPanel('ثبت واحد، شرکت یا شعبه');
+  const entityForm=node('form','form-grid');
+  const entityOrg=makeSelect('organizationId','سازمان',(organizationData.organizations||[]).map(x=>({value:x.id,label:x.name})),'بدون سازمان');
+  const entityParent=makeSelect('parentId','موجودیت والد',entities.map(x=>({value:x.id,label:x.name+' ('+x.code+')'})),'بدون والد');
+  const entityType=makeSelect('entityType','نوع موجودیت',[{value:'holding',label:'هلدینگ'},{value:'company',label:'شرکت'},{value:'branch',label:'شعبه'},{value:'unit',label:'واحد'},{value:'department',label:'دپارتمان'}],'نوع را انتخاب کنید');
+  const entityCode=makeField('code','کد موجودیت'),entityName=makeField('name','نام موجودیت');
+  entityForm.append(entityOrg.wrap,entityParent.wrap,entityType.wrap,entityCode.wrap,entityName.wrap);
+  const entitySubmit=node('button','btn primary','ثبت موجودیت');entitySubmit.type='submit';entityForm.append(entitySubmit);
+  entityForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/organization/entities',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(entityForm)))});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
+  entityPanel.append(entityForm);
+  const entityList=addPanel('ساختار موجودیت‌ها');
+  if(!entities.length)entityList.append(node('div','empty','موجودیتی ثبت نشده است.'));
+  else for(const item of entities){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.name),node('small','',item.code+' | '+item.entity_type+' | '+(item.organization_name||'بدون سازمان')));const del=node('button','btn','حذف');del.addEventListener('click',async()=>{if(!confirm('این موجودیت حذف شود؟'))return;try{await api('/api/organization/entities/'+encodeURIComponent(item.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});row.append(info,del);entityList.append(row);}
+
+  const centerPanel=addPanel('ثبت مرکز هزینه، درآمد یا سود');
+  const centerForm=node('form','form-grid');
+  const centerOrg=makeSelect('organizationId','سازمان',(organizationData.organizations||[]).map(x=>({value:x.id,label:x.name})),'بدون سازمان');
+  const centerType=makeSelect('centerType','نوع مرکز',[{value:'cost',label:'مرکز هزینه'},{value:'revenue',label:'مرکز درآمد'},{value:'profit',label:'مرکز سود'}],'نوع را انتخاب کنید');
+  const centerCode=makeField('code','کد مرکز'),centerName=makeField('name','نام مرکز');
+  centerForm.append(centerOrg.wrap,centerType.wrap,centerCode.wrap,centerName.wrap);
+  const centerSubmit=node('button','btn primary','ثبت مرکز');centerSubmit.type='submit';centerForm.append(centerSubmit);
+  centerForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/organization/centers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(centerForm)))});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
+  centerPanel.append(centerForm);
+  const centerList=addPanel('مراکز مدیریتی');
+  if(!(organizationData.centers||[]).length)centerList.append(node('div','empty','مرکزی ثبت نشده است.'));
+  else for(const item of organizationData.centers){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.name),node('small','',item.code+' | '+item.center_type));const del=node('button','btn','حذف');del.addEventListener('click',async()=>{if(!confirm('این مرکز حذف شود؟'))return;try{await api('/api/organization/centers/'+encodeURIComponent(item.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});row.append(info,del);centerList.append(row);}
+
+  const ownershipPanel=addPanel('ثبت رابطه مالکیت');
+  const ownershipForm=node('form','form-grid');
+  const owner=makeSelect('ownerEntityId','مالک',entities.map(x=>({value:x.id,label:x.name+' ('+x.code+')'})),'انتخاب مالک');
+  const owned=makeSelect('ownedEntityId','موجودیت تحت مالکیت',entities.map(x=>({value:x.id,label:x.name+' ('+x.code+')'})),'انتخاب موجودیت');
+  const percent=makeField('ownershipPercent','درصد مالکیت','number');percent.input.min='0';percent.input.max='100';percent.input.step='0.0001';
+  const ownershipType=makeSelect('ownershipType','نوع مالکیت',[{value:'direct',label:'مستقیم'},{value:'indirect',label:'غیرمستقیم'},{value:'joint',label:'مشترک'}],'نوع را انتخاب کنید');
+  ownershipForm.append(owner.wrap,owned.wrap,percent.wrap,ownershipType.wrap);
+  const ownershipSubmit=node('button','btn primary','ثبت رابطه');ownershipSubmit.type='submit';ownershipForm.append(ownershipSubmit);
+  ownershipForm.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(ownershipForm));data.ownershipPercent=Number(data.ownershipPercent);try{await api('/api/organization/ownership',{method:'POST',body:JSON.stringify(data)});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});
+  ownershipPanel.append(ownershipForm);
+  const ownershipList=addPanel('روابط مالکیت ثبت‌شده');
+  if(!(organizationData.ownership||[]).length)ownershipList.append(node('div','empty','رابطه مالکیتی ثبت نشده است.'));
+  else for(const item of organizationData.ownership){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.owner_name+' ← '+item.owned_name),node('small','',item.ownership_percent+'٪ | '+item.ownership_type));const del=node('button','btn','حذف');del.addEventListener('click',async()=>{try{await api('/api/organization/ownership/'+encodeURIComponent(item.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});row.append(info,del);ownershipList.append(row);}
 }
 async function renderIdentity(){
   const root=$('workspace');root.replaceChildren(pageHeader('کاربران و دسترسی‌ها','اطلاعات هویت و نقش‌ها از پایگاه داده خوانده می‌شود.'));
