@@ -249,12 +249,61 @@ async function renderAccounting(){
     }
   }catch(err){showError(err);}
 }
+async function renderMasterData(){
+  const root=$('workspace');root.replaceChildren(pageHeader('داده‌های پایه','مدیریت مجموعه‌های مرجع، کدها، آیتم‌ها و واحدهای اندازه‌گیری.'));
+  try{
+    const data=await api('/api/master-data/overview');
+    const panel=(title)=>{const p=node('section','panel');p.append(node('h2','',title));root.append(p);return p;};
+    const field=(name,label,type='text')=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);return {wrap,input};};
+    const setPanel=panel('ایجاد مجموعه داده مرجع');
+    const setForm=node('form','form-grid'),setKey=field('dataKey','کلید انگلیسی'),setTitle=field('title','عنوان فارسی'),setDesc=field('description','توضیحات');
+    setForm.append(setKey.wrap,setTitle.wrap,setDesc.wrap);const setSubmit=node('button','btn primary','ثبت مجموعه');setSubmit.type='submit';setForm.append(setSubmit);
+    setForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/master-data/sets',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(setForm)))});renderMasterData();}catch(err){showError(err);}});
+    setPanel.append(setForm);
+
+    const setList=panel('مجموعه‌های داده');
+    for(const item of data.sets||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.title),node('small','',item.data_key+' | '+(item.description||'')));row.append(info,node('span','status',item.is_active?'فعال':'غیرفعال'));setList.append(row);}
+
+    const itemsPanel=panel('ثبت آیتم در مجموعه');
+    const itemForm=node('form','form-grid');
+    const setWrap=node('div');setWrap.append(node('label','','مجموعه'));const setSelect=node('select');setSelect.name='setId';setSelect.required=true;
+    for(const item of data.sets||[]){const o=node('option','',item.title);o.value=item.id;setSelect.append(o);}setWrap.append(setSelect);
+    const itemKey=field('itemKey','کلید آیتم'),itemTitle=field('title','عنوان آیتم'),itemCode=field('code','کد مرجع');
+    itemForm.append(setWrap,itemKey.wrap,itemTitle.wrap,itemCode.wrap);
+    const metadataWrap=node('div');metadataWrap.append(node('label','','فراداده JSON'));const metadata=node('textarea');metadata.name='metadata';metadata.rows=2;metadata.value='{}';metadataWrap.append(metadata);itemForm.append(metadataWrap);
+    const itemSubmit=node('button','btn primary','ثبت آیتم');itemSubmit.type='submit';itemForm.append(itemSubmit);
+    itemForm.addEventListener('submit',async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(itemForm));let parsed;try{parsed=JSON.parse(fd.metadata||'{}');}catch(_){showError(new Error('فراداده باید JSON معتبر باشد.'));return;}try{await api('/api/master-data/sets/'+encodeURIComponent(fd.setId)+'/items',{method:'POST',body:JSON.stringify({itemKey:fd.itemKey,title:fd.title,code:fd.code,metadata:parsed})});renderMasterData();}catch(err){showError(err);}});
+    itemsPanel.append(itemForm);
+    const itemList=panel('آیتم‌های مجموعه انتخاب‌شده');
+    const currentSet=(data.sets||[]).find(x=>String(x.id)===String(setSelect.value));
+    if(currentSet){const items=await api('/api/master-data/sets/'+encodeURIComponent(currentSet.id)+'/items');for(const item of items.items||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.title),node('small','',item.item_key+' | '+(item.code||'')));row.append(info,node('span','status',item.is_active?'فعال':'غیرفعال'));itemList.append(row);}}
+    setSelect.addEventListener('change',()=>renderMasterData());
+
+    const codePanel=panel('ثبت کد مرجع');
+    const codeForm=node('form','form-grid'),namespace=field('namespace','فضای نام'),code=field('code','کد'),codeTitle=field('title','عنوان');
+    const valueWrap=node('div');valueWrap.append(node('label','','مقدار JSON'));const value=node('textarea');value.name='value';value.rows=2;value.value='{}';valueWrap.append(value);
+    codeForm.append(namespace.wrap,code.wrap,codeTitle.wrap,valueWrap);const codeSubmit=node('button','btn primary','ثبت کد');codeSubmit.type='submit';codeForm.append(codeSubmit);
+    codeForm.addEventListener('submit',async e=>{e.preventDefault();const fd=Object.fromEntries(new FormData(codeForm));let parsed;try{parsed=JSON.parse(fd.value||'{}');}catch(_){showError(new Error('مقدار باید JSON معتبر باشد.'));return;}try{await api('/api/master-data/codes',{method:'POST',body:JSON.stringify({namespace:fd.namespace,code:fd.code,title:fd.title,value:parsed})});renderMasterData();}catch(err){showError(err);}});
+    codePanel.append(codeForm);
+    const codes=panel('کدهای مرجع');
+    for(const item of data.codes||[]){const row=node('div','list-row');row.append(node('span','',item.namespace+' / '+item.code+' | '+item.title),node('span','status',item.is_active?'فعال':'غیرفعال'));codes.append(row);}
+
+    const unitPanel=panel('تعریف واحد اندازه‌گیری');
+    const unitForm=node('form','form-grid'),unitKey=field('unitKey','کلید واحد'),unitTitle=field('title','عنوان واحد'),symbol=field('symbol','نماد'),unitType=field('unitType','نوع واحد'),factor=field('factor','ضریب تبدیل'),base=field('baseUnitKey','واحد مبنا');
+    factor.input.value='1';unitForm.append(unitKey.wrap,unitTitle.wrap,symbol.wrap,unitType.wrap,factor.wrap,base.wrap);const unitSubmit=node('button','btn primary','ثبت واحد');unitSubmit.type='submit';unitForm.append(unitSubmit);
+    unitForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/master-data/units',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(unitForm)))});renderMasterData();}catch(err){showError(err);}});
+    unitPanel.append(unitForm);
+    const units=panel('واحدهای اندازه‌گیری');
+    for(const item of data.units||[]){const row=node('div','list-row');row.append(node('span','',item.title+' ('+(item.symbol||item.unit_key)+')'),node('small','',item.unit_type+' | '+item.factor+' '+item.base_unit_key));units.append(row);}
+  }catch(err){showError(err);}
+}
 function openMenu(item){
   if(item.menu_key==='01-dashboard'){renderOverview();return;}
   if(item.menu_key==='02-organizations'){renderOrganizations();return;}
   if(item.menu_key==='03-users-access'){renderIdentity();return;}
   if(item.menu_key==='08-accounting-finance'){renderAccounting();return;}
   if(item.menu_key==='15-menu-builder'){renderMenuBuilder();return;}
+  if(item.menu_key==='20-system-settings'){renderMasterData();return;}
   const root=$('workspace');root.replaceChildren(pageHeader(item.title,'مسیر: '+(item.path||'')),node('div','notice','برای جلوگیری از نمایش اطلاعات ساختگی، این پنل تا اتصال و آزمون API عملیاتی آن داده نمایشی نشان نمی‌دهد.'));
 }
 async function refreshOrganizations(){organizationData=await api('/api/organization/overview');}
