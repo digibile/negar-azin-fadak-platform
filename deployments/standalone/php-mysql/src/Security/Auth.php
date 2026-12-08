@@ -46,7 +46,7 @@ final class Auth
     public static function user(): ?array {
         if (!isset($_SESSION['user']['id'])) return null;
         $db = Database::connection();
-        $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.id=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
+        $stmt = $db->prepare("SELECT u.id,u.email,u.full_name,u.role,s.tenant_id FROM users u JOIN security_sessions s ON s.user_id=u.id WHERE u.id=? AND s.id=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP() AND u.status='active' LIMIT 1");
         $stmt->execute([(string)$_SESSION['user']['id'], (string)($_SESSION['user']['sessionId']??'')]);
         $user = $stmt->fetch();
         if(!$user)return null; $db->prepare('UPDATE security_sessions SET last_seen_at=UTC_TIMESTAMP() WHERE id=?')->execute([(string)$_SESSION['user']['sessionId']]); return ['id'=>(string)$user['id'],'email'=>$user['email'],'name'=>$user['full_name'],'role'=>$user['role'],'tenantId'=>isset($user['tenant_id'])?(string)$user['tenant_id']:null,'sessionId'=>(string)$_SESSION['user']['sessionId']];
