@@ -76,6 +76,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt = $pdo->prepare("INSERT INTO users(id,email,password_hash,full_name,role,status) VALUES(?,?,?,?,'admin','active') ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash),full_name=VALUES(full_name),role='admin',status='active'");
         $stmt->execute([$adminId, $email, $hash, $adminName]);
 
+        $tenantBytes = random_bytes(16);
+        $tenantBytes[6] = chr((ord($tenantBytes[6]) & 0x0f) | 0x40);
+        $tenantBytes[8] = chr((ord($tenantBytes[8]) & 0x3f) | 0x80);
+        $tenantId = vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($tenantBytes), 4));
+        $pdo->prepare("INSERT INTO tenants(id,code,name,status) VALUES(?,'sookar','نگار آذین فدک','active')")
+            ->execute([$tenantId]);
+        $pdo->prepare('INSERT INTO user_tenants(user_id,tenant_id,is_default) VALUES(?,?,1)')
+            ->execute([$adminId,$tenantId]);
+
         $config = [
             'app'=>['name'=>'سوکار','version'=>'2.0.0','secret'=>bin2hex(random_bytes(48)),'otp_pepper'=>bin2hex(random_bytes(32)),'timezone'=>'Asia/Tehran'],
             'sms'=>['kavenegar_api_key'=>$smsKey,'kavenegar_sender'=>$smsSender],
