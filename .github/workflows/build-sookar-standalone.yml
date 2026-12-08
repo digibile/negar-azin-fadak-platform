@@ -262,7 +262,7 @@ jobs:
           php -S 127.0.0.1:8088 -t public public/index.php >/tmp/sookar-php-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
-          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/root-entity-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json /tmp/accounting-overview.json /tmp/account-cash.json /tmp/account-revenue.json /tmp/accounting-center.json /tmp/accounting-document.json /tmp/accounting-unbalanced.json /tmp/accounting-precision.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
+          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/root-entity-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json /tmp/accounting-overview.json /tmp/account-cash.json /tmp/account-revenue.json /tmp/accounting-center.json /tmp/accounting-document.json /tmp/accounting-unbalanced.json /tmp/accounting-precision.json /tmp/security-overview.json /tmp/security-overview-after.json /tmp/auditor-security.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8088/health >/tmp/health.json; then break; fi
             sleep 1
@@ -356,6 +356,18 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/organizations/$ORG_ID" | grep -q '"ok":true'
           echo ORG_DELETE_OK
           echo "PHP_TENANT_SCOPED_ORGANIZATION_CRUD_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/security/overview > /tmp/security-overview.json
+          ADMIN_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/login.json"),true); echo $d["user"]["id"]??"";')"
+          test -n "$ADMIN_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"fullName":"CI Admin Updated","role":"admin","status":"active"}' \
+            "http://127.0.0.1:8088/api/security/users/$ADMIN_ID" | grep -q 'CI Admin Updated'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PUT -d '{"title":"الزام کپچای ورود","enabled":true,"config":{"maxAttempts":5}}' \
+            http://127.0.0.1:8088/api/security/policies/login.require-captcha | grep -q 'login.require-captcha'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/security/overview > /tmp/security-overview-after.json
+          grep -q 'login.require-captcha' /tmp/security-overview-after.json
+          echo "PHP_TENANT_SCOPED_SECURITY_MANAGEMENT_OK"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
           BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
           PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
@@ -427,6 +439,9 @@ jobs:
           AUDITOR_PAYLOAD="$(AUDITOR_TOKEN="$AUDITOR_TOKEN" AUDITOR_ANSWER="$AUDITOR_ANSWER" php -r 'echo json_encode(["email"=>"auditor@example.invalid","password"=>"Auditor-only-password-123","humanCheck"=>getenv("AUDITOR_TOKEN"),"humanAnswer"=>getenv("AUDITOR_ANSWER")], JSON_UNESCAPED_SLASHES);')"
           curl -fsS -c /tmp/auditor-cookies.txt -H 'Content-Type: application/json' -d "$AUDITOR_PAYLOAD" http://127.0.0.1:8088/api/auth/login >/tmp/auditor-login.json
           curl -fsS -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/identity/overview >/tmp/auditor-overview.json
+          AUDITOR_SECURITY_STATUS="$(curl -sS -o /tmp/auditor-security.json -w '%{http_code}' -b /tmp/auditor-cookies.txt http://127.0.0.1:8088/api/security/overview)"
+          test "$AUDITOR_SECURITY_STATUS" = "403"
+          echo "PHP_SECURITY_RBAC_VIEWER_DENIED_OK"
           php -r '
             $d=json_decode(file_get_contents("/tmp/auditor-overview.json"),true);
             if(!is_array($d)||count($d["users"]??[])!==1||($d["users"][0]["email"]??"")!=="auditor@example.invalid")throw new RuntimeException("Non-admin identity user list is not scoped.");
