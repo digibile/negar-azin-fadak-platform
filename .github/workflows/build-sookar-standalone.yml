@@ -455,3 +455,14 @@ jobs:
           test -s deployments/standalone/php-mysql/database/install.sql
           grep -q "2.0.0" deployments/standalone/php-mysql/VERSION
           test -s deployments/standalone/php-mysql/README.md
+          node <<'NODE'
+          const fs = require("node:fs");
+          const html = fs.readFileSync("deployments/standalone/php-mysql/public/dashboard.html", "utf8");
+          const scripts = [...html.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(x => x[1]).filter(x => x.trim());
+          if (!scripts.length) throw new Error("PHP dashboard has no application script.");
+          for (const source of scripts) new Function(source);
+          for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/auth/logout"]) {
+            if (!html.includes(required)) throw new Error("PHP dashboard API binding missing: " + required);
+          }
+          console.log("PHP_DASHBOARD_INLINE_JS_SYNTAX_OK");
+          NODE
