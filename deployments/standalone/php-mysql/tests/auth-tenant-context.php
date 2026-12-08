@@ -53,7 +53,7 @@ try {
         throw new RuntimeException('Database session tenant attribution is missing.');
     }
 
-    $method = new ReflectionMethod(Sookar\\Security\\Identity::class, 'sameTenantUser');
+    $method = new ReflectionMethod(Sookar\Security\Identity::class, 'sameTenantUser');
     if ($method->invoke(null, $authenticated, $otherUserId) !== false) throw new RuntimeException('Cross-tenant user mutation guard accepted another tenant user.');
     if ($method->invoke(null, $authenticated, $userId) !== true) throw new RuntimeException('Same-tenant user mutation guard rejected a tenant member.');
 
