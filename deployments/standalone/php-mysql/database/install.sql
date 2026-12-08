@@ -324,3 +324,94 @@ SET child.parent_id=parent.id,child.updated_at=UTC_TIMESTAMP()
 WHERE child.menu_key BETWEEN '21-purchasing-supply' AND '50-release-health';
 
 INSERT INTO schema_migrations(version) VALUES('0006_backend_driven_menu') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+
+CREATE TABLE IF NOT EXISTS organizations (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  code VARCHAR(100) NOT NULL,
+  name VARCHAR(190) NOT NULL,
+  organization_type VARCHAR(40) NOT NULL DEFAULT 'company',
+  national_id VARCHAR(80) NULL,
+  registration_no VARCHAR(80) NULL,
+  economic_code VARCHAR(80) NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_organizations_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_organizations_tenant_code(tenant_id,code),
+  INDEX idx_organizations_tenant_status(tenant_id,status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS organization_entities (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  organization_id CHAR(36) NULL,
+  parent_id CHAR(36) NULL,
+  entity_type VARCHAR(30) NOT NULL,
+  code VARCHAR(80) NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  address VARCHAR(500) NULL,
+  phone VARCHAR(40) NULL,
+  manager_name VARCHAR(190) NULL,
+  metadata JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_org_entities_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_entities_organization FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_entities_parent FOREIGN KEY(parent_id) REFERENCES organization_entities(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_org_entities_type CHECK(entity_type IN ('holding','company','branch','unit','department')),
+  INDEX idx_org_entities_tenant_parent(tenant_id,parent_id),
+  INDEX idx_org_entities_tenant_type(tenant_id,entity_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS organization_centers (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  organization_id CHAR(36) NULL,
+  center_type VARCHAR(20) NOT NULL,
+  code VARCHAR(80) NOT NULL,
+  name VARCHAR(200) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  parent_id CHAR(36) NULL,
+  metadata JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_org_centers_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_centers_organization FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_centers_parent FOREIGN KEY(parent_id) REFERENCES organization_centers(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_org_centers_type CHECK(center_type IN ('cost','revenue','profit')),
+  UNIQUE KEY uq_org_centers_tenant_type_code(tenant_id,center_type,code),
+  INDEX idx_org_centers_tenant_parent(tenant_id,parent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS organization_ownership (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  owner_entity_id CHAR(36) NOT NULL,
+  owned_entity_id CHAR(36) NOT NULL,
+  ownership_percent DECIMAL(7,4) NOT NULL,
+  ownership_type VARCHAR(20) NOT NULL DEFAULT 'direct',
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_org_ownership_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_ownership_owner FOREIGN KEY(owner_entity_id) REFERENCES organization_entities(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_ownership_owned FOREIGN KEY(owned_entity_id) REFERENCES organization_entities(id) ON DELETE CASCADE,
+  CONSTRAINT chk_org_ownership_percent CHECK(ownership_percent>=0 AND ownership_percent<=100),
+  UNIQUE KEY uq_org_ownership_pair(tenant_id,owner_entity_id,owned_entity_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS organization_settings (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  organization_id CHAR(36) NULL,
+  setting_key VARCHAR(120) NOT NULL,
+  setting_value JSON NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_org_settings_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_org_settings_organization FOREIGN KEY(organization_id) REFERENCES organizations(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_org_settings(tenant_id,organization_id,setting_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO schema_migrations(version) VALUES('0007_organization_management') ON DUPLICATE KEY UPDATE version=VALUES(version);
