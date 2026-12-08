@@ -181,6 +181,7 @@ final class Menu
             $key = trim((string)($data['menu-key'] ?? ''));
             if ($title === '' || !preg_match('/^[a-zA-Z0-9][a-zA-Z0-9:_-]{1,119}$/D', $key)) Response::json(['error'=>'عنوان و کلید معتبر منو الزامی است'], 400);
             $parentId = self::parentId(isset($data['parent-code']) ? (string)$data['parent-code'] : null);
+            if ($parentId === null) Response::json(['error'=>'آیتم جدید باید زیر یکی از ۲۰ ریشه استاندارد منو قرار بگیرد'],400);
             $pathValue = trim((string)($data['route'] ?? '#')) ?: '#';
             if (strlen($pathValue) > 500) Response::json(['error'=>'مسیر منو بیش از حد طولانی است'], 400);
             $icon = trim((string)($data['icon'] ?? ''));
@@ -212,6 +213,7 @@ final class Menu
             if (in_array((string)$row['menu_key'], self::ROOT_KEYS, true) && $key !== (string)$row['menu_key']) Response::json(['error'=>'کلید ریشه استاندارد قابل تغییر نیست'],409);
             if (!preg_match('/^[a-zA-Z0-9][a-zA-Z0-9:_-]{1,119}$/D',$key)) Response::json(['error'=>'کلید منو معتبر نیست'],400);
             $parentId = self::parentId(isset($data['parent-code']) ? (string)$data['parent-code'] : null);
+            if ($parentId === null && !in_array((string)$row['menu_key'], self::ROOT_KEYS, true)) Response::json(['error'=>'زیرمنو باید به یکی از ریشه‌های استاندارد متصل باشد'],400);
             self::ensureNoCycle($id,$parentId);
             $title = trim((string)($body['title'] ?? ''));
             $pathValue = trim((string)($data['route'] ?? '#')) ?: '#';
@@ -260,6 +262,7 @@ final class Menu
             $permission = array_key_exists('permission',$body) ? (trim((string)$body['permission']) ?: null) : null;
             $parent = array_key_exists('parentId',$body) ? ($body['parentId'] === null ? null : (int)$body['parentId']) : null;
             if (in_array((string)$current['menu_key'],self::ROOT_KEYS,true) && $parent !== null) Response::json(['error'=>'ریشه استاندارد نمی‌تواند زیرمنو شود'],409);
+            if ($parent === null && !in_array((string)$current['menu_key'],self::ROOT_KEYS,true)) Response::json(['error'=>'زیرمنو باید به یکی از ریشه‌های استاندارد متصل باشد'],400);
             if ($parent !== null) {
                 $check = $db->prepare('SELECT 1 FROM menu_items WHERE id=?');
                 $check->execute([$parent]);
@@ -281,6 +284,9 @@ final class Menu
             if ($sort === false || $sort === null) Response::json(['error'=>'ترتیب منو نامعتبر است'],400);
             $id=(int)$match[1];
             $parent = array_key_exists('parentId',$body) ? ($body['parentId']===null?null:(int)$body['parentId']) : null;
+            $current=$db->prepare('SELECT menu_key FROM menu_items WHERE id=?');$current->execute([$id]);$currentRow=$current->fetch();
+            if(!$currentRow)Response::json(['error'=>'آیتم منو پیدا نشد'],404);
+            if($parent===null&&!in_array((string)$currentRow['menu_key'],self::ROOT_KEYS,true))Response::json(['error'=>'زیرمنو باید به یکی از ریشه‌های استاندارد متصل باشد'],400);
             $shared = array_key_exists('shared',$body) ? (bool)$body['shared'] : true;
             $visible = array_key_exists('visible',$body) ? (bool)$body['visible'] : true;
             self::ensureNoCycle($id,$parent);
