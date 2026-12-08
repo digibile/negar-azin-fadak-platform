@@ -129,8 +129,41 @@ function renderOrganizations(){
   else for(const item of organizationData.ownership){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.owner_name+' ← '+item.owned_name),node('small','',item.ownership_percent+'٪ | '+item.ownership_type));const del=node('button','btn','حذف');del.addEventListener('click',async()=>{try{await api('/api/organization/ownership/'+encodeURIComponent(item.id),{method:'DELETE'});await refreshOrganizations();renderOrganizations();}catch(err){showError(err);}});row.append(info,del);ownershipList.append(row);}
 }
 async function renderIdentity(){
-  const root=$('workspace');root.replaceChildren(pageHeader('کاربران و دسترسی‌ها','اطلاعات هویت و نقش‌ها از پایگاه داده خوانده می‌شود.'));
-  try{const data=await api('/api/identity/overview');const panel=node('section','panel');panel.append(node('h2','','کاربران'));const wrap=node('div','table-wrap'),table=node('table'),head=node('tr');for(const t of ['نام','ایمیل','نقش','وضعیت'])head.append(node('th','',t));const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');for(const user of data.users||[]){const tr=node('tr');for(const v of [user.full_name,user.email,user.role,user.status])tr.append(node('td','',v));body.append(tr);}table.append(body);wrap.append(table);panel.append(wrap);root.append(panel);const roles=node('section','panel');roles.append(node('h2','','نقش‌های تعریف‌شده'));for(const role of data.roles||[])roles.append(node('div','list-row',''+role.title+' ('+role.role_key+')'));root.append(roles);}catch(err){showError(err);}
+  const root=$('workspace');root.replaceChildren(pageHeader('کاربران و امنیت','مدیریت کاربران، نقش‌ها، نشست‌ها و سیاست‌های امنیتی.'));
+  try{
+    const data=await api('/api/identity/overview');
+    const panel=node('section','panel');panel.append(node('h2','','کاربران'));const wrap=node('div','table-wrap'),table=node('table'),head=node('tr');
+    for(const t of ['نام','ایمیل','نقش','وضعیت'])head.append(node('th','',t));const thead=node('thead');thead.append(head);table.append(thead);const body=node('tbody');
+    for(const user of data.users||[]){const tr=node('tr');for(const v of [user.full_name,user.email,user.role,user.status])tr.append(node('td','',v));body.append(tr);}table.append(body);wrap.append(table);panel.append(wrap);root.append(panel);
+    const roles=node('section','panel');roles.append(node('h2','','نقش‌های تعریف‌شده'));for(const role of data.roles||[])roles.append(node('div','list-row',''+role.title+' ('+role.role_key+')'));root.append(roles);
+  }catch(err){showError(err);return;}
+  try{
+    const security=await api('/api/security/overview');
+    const policyPanel=node('section','panel');policyPanel.append(node('h2','','سیاست‌های امنیتی'));
+    const policyForm=node('form','form-grid');
+    const makeField=(name,label,type='text')=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);return {wrap,input};};
+    const key=makeField('key','کلید سیاست'),title=makeField('title','عنوان سیاست');
+    const configWrap=node('div');configWrap.append(node('label','','پیکربندی JSON'));const config=node('textarea');config.name='config';config.rows=2;config.value='{}';configWrap.append(config);
+    const enabledWrap=node('div'),enabled=node('input');enabled.type='checkbox';enabled.name='enabled';enabled.checked=true;enabledWrap.append(node('label','','فعال'),enabled);
+    policyForm.append(key.wrap,title.wrap,configWrap,enabledWrap);
+    const save=node('button','btn primary','ذخیره سیاست');save.type='submit';policyForm.append(save);
+    policyForm.addEventListener('submit',async e=>{e.preventDefault();const fd=new FormData(policyForm);let parsed;try{parsed=JSON.parse(String(fd.get('config')||'{}'));}catch(_){showError(new Error('پیکربندی باید JSON معتبر باشد.'));return;}try{await api('/api/security/policies/'+encodeURIComponent(String(fd.get('key'))),{method:'PUT',body:JSON.stringify({title:fd.get('title'),enabled:enabled.checked,config:parsed})});renderIdentity();}catch(err){showError(err);}});
+    policyPanel.append(policyForm);
+    for(const policy of security.policies||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',policy.title),node('small','',policy.policy_key));row.append(info,node('span',policy.enabled?'status':'muted',policy.enabled?'فعال':'غیرفعال'));policyPanel.append(row);}
+    root.append(policyPanel);
+
+    const sessions=node('section','panel');sessions.append(node('h2','','نشست‌های کاربری'));
+    if(!(security.sessions||[]).length)sessions.append(node('div','empty','نشستی ثبت نشده است.'));
+    for(const session of security.sessions||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',session.user_id),node('small','',(session.ip_address||'IP نامشخص')+' | '+(session.last_seen_at||'')));row.append(info);
+      if(!session.revoked_at){const revoke=node('button','btn','لغو نشست');revoke.addEventListener('click',async()=>{try{await api('/api/security/sessions/'+encodeURIComponent(session.id)+'/revoke',{method:'POST'});renderIdentity();}catch(err){showError(err);}});row.append(revoke);}else row.append(node('span','muted','لغوشده'));
+      sessions.append(row);}
+    root.append(sessions);
+
+    const logins=node('section','panel');logins.append(node('h2','','رویدادهای ورود'));
+    if(!(security.logins||[]).length)logins.append(node('div','empty','رویداد ورودی ثبت نشده است.'));
+    for(const event of (security.logins||[]).slice(0,30)){const row=node('div','list-row'),info=node('div');info.append(node('strong','',event.email||event.user_id||'کاربر'),node('small','',(event.occurred_at||'')+' | '+(event.ip_address||'')));row.append(info,node('span',event.success?'status':'muted',event.success?'موفق':(event.failure_reason||'ناموفق')));logins.append(row);}
+    root.append(logins);
+  }catch(err){showError(err);}
 }
 async function renderMenuBuilder(){
   const root=$('workspace');root.replaceChildren(pageHeader('مدیریت منوها','تعریف و نگهداری ساختار منوی مرکزی سازمان.'));
