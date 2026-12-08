@@ -368,6 +368,32 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/security/overview > /tmp/security-overview-after.json
           grep -q 'login.require-captcha' /tmp/security-overview-after.json
           echo "PHP_TENANT_SCOPED_SECURITY_MANAGEMENT_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/master-data/overview > /tmp/master-data-overview.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"dataKey":"ci-master-set","title":"مجموعه داده آزمون","description":"آزمون یکپارچه داده‌های پایه"}' \
+            http://127.0.0.1:8088/api/master-data/sets > /tmp/master-data-set.json
+          MASTER_SET_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/master-data-set.json"),true); echo $d["id"]??"";')"
+          test -n "$MASTER_SET_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"itemKey":"ci-item","title":"آیتم آزمون","code":"CI-ITEM","metadata":{"source":"integration-test"}}' \
+            "http://127.0.0.1:8088/api/master-data/sets/$MASTER_SET_ID/items" > /tmp/master-data-item.json
+          MASTER_ITEM_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/master-data-item.json"),true); echo $d["id"]??"";')"
+          test -n "$MASTER_ITEM_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"title":"آیتم ویرایش‌شده آزمون","sortOrder":5}' \
+            "http://127.0.0.1:8088/api/master-data/items/$MASTER_ITEM_ID" | grep -q 'آیتم ویرایش‌شده آزمون'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"namespace":"ci-test","code":"CI-REF","title":"کد مرجع آزمون","value":{"verified":true}}' \
+            http://127.0.0.1:8088/api/master-data/codes >/tmp/master-data-code.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"unitKey":"ci-piece","title":"عدد آزمون","symbol":"عدد","unitType":"count","factor":"1.00000000","baseUnitKey":"ci-piece"}' \
+            http://127.0.0.1:8088/api/master-data/units >/tmp/master-data-unit.json
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/master-data/sets/$MASTER_SET_ID/items" | grep -q 'ci-item'
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/master-data/overview > /tmp/master-data-overview-after.json
+          grep -q 'ci-master-set' /tmp/master-data-overview-after.json
+          grep -q 'CI-REF' /tmp/master-data-overview-after.json
+          grep -q 'ci-piece' /tmp/master-data-overview-after.json
+          echo "PHP_MASTER_DATA_SETS_CODES_UNITS_OK"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
           BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
           PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
