@@ -23,7 +23,7 @@
 </div>
 <script>
 const $=id=>document.getElementById(id);
-let csrfToken='',currentUser=null,menuItems=[],organizationData={organizations:[],entities:[],centers:[],ownership:[],settings:[]},activeKey='01-dashboard';
+let csrfToken='',currentUser=null,menuItems=[],organizationData={organizations:[],entities:[],centers:[],ownership:[],settings:[]},accountingData=null,activeKey='01-dashboard';
 const node=(tag,cls='',value='')=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined&&value!==null)n.textContent=String(value);return n;};
 async function api(url,options={}){
   const headers={'Accept':'application/json',...(options.headers||{})};
@@ -154,10 +154,73 @@ async function renderMenuBuilder(){
     root.append(list);
   }catch(err){showError(err);}
 }
+async function renderAccounting(){
+  const root=$('workspace');root.replaceChildren(pageHeader('حسابداری و مالی','دفاتر، حساب‌ها، دوره‌ها و اسناد مالی از پایگاه داده عملیاتی.'));
+  try{
+    accountingData=await api('/api/accounting-finance/overview');
+    const fmt=v=>new Intl.NumberFormat('fa-IR').format(Number(v||0));
+    const cards=node('section','cards');
+    for(const [label,value] of [['دفاتر',accountingData.books?.length||0],['دوره‌های مالی',accountingData.periods?.length||0],['اسناد قطعی',accountingData.summary?.document_count||0],['جمع بدهکار',fmt(accountingData.summary?.debit)]]){const card=node('div','card');card.append(node('small','',label),node('strong','',value));cards.append(card);}
+    root.append(cards);
+    const book=accountingData.books?.find(x=>x.is_default)||accountingData.books?.[0];
+    const period=accountingData.periods?.find(x=>x.status==='open')||accountingData.periods?.[0];
+    const field=(name,label,type='text')=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);return {wrap,input};};
+    const select=(name,label,items,placeholder='انتخاب کنید')=>{const wrap=node('div');wrap.append(node('label','',label));const s=node('select');s.name=name;const empty=node('option','',placeholder);empty.value='';s.append(empty);for(const x of items){const o=node('option','',x.label);o.value=x.value;s.append(o);}wrap.append(s);return {wrap,select:s};};
+    const panel=(title)=>{const p=node('section','panel');p.append(node('h2','',title));root.append(p);return p;};
+
+    const accountPanel=panel('افزودن حساب دفترکل');
+    const accountForm=node('form','form-grid');
+    const accountCode=field('code','کد حساب'),accountName=field('name','نام حساب');
+    const accountType=select('accountType','نوع حساب',[{value:'asset',label:'دارایی'},{value:'liability',label:'بدهی'},{value:'equity',label:'حقوق مالکانه'},{value:'revenue',label:'درآمد'},{value:'expense',label:'هزینه'},{value:'general',label:'عمومی'}]);
+    const accountMode=select('accountMode','دفتر حساب',[{value:'official',label:'رسمی'},{value:'internal',label:'داخلی'},{value:'hybrid',label:'ترکیبی'}]);
+    accountForm.append(accountCode.wrap,accountName.wrap,accountType.wrap,accountMode.wrap);
+    const accountSubmit=node('button','btn primary','ثبت حساب');accountSubmit.type='submit';accountForm.append(accountSubmit);
+    accountForm.addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(accountForm));data.bookId=book?.id||null;try{await api('/api/accounting-finance/accounts',{method:'POST',body:JSON.stringify(data)});renderAccounting();}catch(err){showError(err);}});
+    accountPanel.append(accountForm);
+
+    const centerPanel=panel('افزودن مرکز مالی');
+    const centerForm=node('form','form-grid'),centerCode=field('code','کد مرکز'),centerTitle=field('title','عنوان مرکز'),centerType=select('centerType','نوع مرکز',[{value:'cost',label:'هزینه'},{value:'revenue',label:'درآمد'},{value:'profit',label:'سود'}]);
+    centerForm.append(centerCode.wrap,centerTitle.wrap,centerType.wrap);const centerSubmit=node('button','btn primary','ثبت مرکز');centerSubmit.type='submit';centerForm.append(centerSubmit);
+    centerForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/accounting-finance/cost-centers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(centerForm)))});renderAccounting();}catch(err){showError(err);}});
+    centerPanel.append(centerForm);
+
+    const docPanel=panel('ثبت سند روزنامه');
+    const docForm=node('form','form-grid'),docNo=field('documentNo','شماره سند'),docDate=field('documentDate','تاریخ سند','date'),docDescription=field('description','شرح سند');
+    const debitAccount=select('debitAccountId','حساب بدهکار',(accountingData.accounts||[]).map(x=>({value:x.id,label:x.code+' - '+x.name})));
+    const creditAccount=select('creditAccountId','حساب بستانکار',(accountingData.accounts||[]).map(x=>({value:x.id,label:x.code+' - '+x.name})));
+    const costCenter=select('costCenterId','مرکز مالی',(accountingData.costCenters||[]).map(x=>({value:x.id,label:x.code+' - '+x.title})),'بدون مرکز');
+    const amount=field('amount','مبلغ','number');amount.input.min='0.01';amount.input.step='0.01';
+    docForm.append(docNo.wrap,docDate.wrap,docDescription.wrap,debitAccount.wrap,creditAccount.wrap,costCenter.wrap,amount.wrap);
+    const docSubmit=node('button','btn primary','ثبت پیش‌نویس سند');docSubmit.type='submit';docForm.append(docSubmit);
+    docForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(docForm));const value=Number(d.amount);const body={bookId:book?.id,periodId:period?.id,documentNo:d.documentNo,documentDate:d.documentDate,description:d.description,documentType:'journal',lines:[{accountId:d.debitAccountId,costCenterId:d.costCenterId||null,debit:value,credit:0,description:'بدهکار'},{accountId:d.creditAccountId,debit:0,credit:value,description:'بستانکار'}]};try{await api('/api/accounting-finance/documents',{method:'POST',body:JSON.stringify(body)});renderAccounting();}catch(err){showError(err);}});
+    docPanel.append(docForm);
+
+    const booksPanel=panel('دفاتر و دوره‌های مالی');
+    for(const b of accountingData.books||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',b.title),node('small','',b.code+' | '+b.book_mode+' | '+b.currency));row.append(info,node('span','status',b.status));booksPanel.append(row);}
+    for(const p of accountingData.periods||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',p.title),node('small','',p.starts_on+' تا '+p.ends_on));row.append(info,node('span','status',p.status));booksPanel.append(row);}
+
+    const accountList=panel('کدینگ حساب‌ها');
+    if(!(accountingData.accounts||[]).length)accountList.append(node('div','empty','حسابی ثبت نشده است.'));
+    else for(const a of accountingData.accounts){const row=node('div','list-row'),info=node('div');info.append(node('strong','',a.code+' - '+a.name),node('small','',a.account_type+' | '+a.account_mode));row.append(info,node('span','status',a.status));accountList.append(row);}
+
+    const centerList=panel('مراکز مالی');
+    if(!(accountingData.costCenters||[]).length)centerList.append(node('div','empty','مرکزی ثبت نشده است.'));
+    else for(const a of accountingData.costCenters){const row=node('div','list-row');row.append(node('span','',a.code+' - '+a.title),node('span','status',a.status));centerList.append(row);}
+
+    const docs=panel('اسناد مالی');
+    if(!(accountingData.documents||[]).length)docs.append(node('div','empty','سندی ثبت نشده است.'));
+    else for(const d of accountingData.documents){const row=node('div','list-row'),info=node('div');info.append(node('strong','',d.document_no+' | '+d.description),node('small','',d.document_date+' | '+fmt(d.total_debit)+' / '+fmt(d.total_credit)));row.append(info);const status=node('span','status',d.status);row.append(status);
+      const next={draft:'submitted',submitted:'approved',approved:'posted'}[d.status];
+      if(next){const action=node('button','btn',({submitted:'ارسال برای تأیید',approved:'تأیید سند',posted:'قطعی‌سازی'})[next]);action.addEventListener('click',async()=>{try{await api('/api/accounting-finance/documents/'+encodeURIComponent(d.id)+'/status',{method:'PATCH',body:JSON.stringify({status:next})});renderAccounting();}catch(err){showError(err);}});row.append(action);}
+      docs.append(row);
+    }
+  }catch(err){showError(err);}
+}
 function openMenu(item){
   if(item.menu_key==='01-dashboard'){renderOverview();return;}
   if(item.menu_key==='02-organizations'){renderOrganizations();return;}
   if(item.menu_key==='03-users-access'){renderIdentity();return;}
+  if(item.menu_key==='08-accounting-finance'){renderAccounting();return;}
   if(item.menu_key==='15-menu-builder'){renderMenuBuilder();return;}
   const root=$('workspace');root.replaceChildren(pageHeader(item.title,'مسیر: '+(item.path||'')),node('div','notice','برای جلوگیری از نمایش اطلاعات ساختگی، این پنل تا اتصال و آزمون API عملیاتی آن داده نمایشی نشان نمی‌دهد.'));
 }
