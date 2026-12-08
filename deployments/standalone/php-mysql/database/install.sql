@@ -716,3 +716,126 @@ WHERE r.role_key IN ('admin','manager')
 ON DUPLICATE KEY UPDATE granted=1;
 
 INSERT INTO schema_migrations(version) VALUES('0010_master_data_core') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+
+CREATE TABLE IF NOT EXISTS crm_customers (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  customer_no VARCHAR(100) NOT NULL,
+  customer_type VARCHAR(30) NOT NULL DEFAULT 'individual',
+  full_name VARCHAR(190) NOT NULL,
+  national_id VARCHAR(80) NULL,
+  mobile VARCHAR(40) NULL,
+  email VARCHAR(190) NULL,
+  birth_date DATE NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  notes TEXT NOT NULL,
+  created_by CHAR(36) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_crm_customers_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_customers_created_by FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_crm_customers_status CHECK(status IN ('active','inactive','blocked','prospect')),
+  UNIQUE KEY uq_crm_customers_tenant_no(tenant_id,customer_no),
+  UNIQUE KEY uq_crm_customers_tenant_national(tenant_id,national_id),
+  INDEX idx_crm_customers_tenant_status(tenant_id,status),
+  INDEX idx_crm_customers_tenant_name(tenant_id,full_name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_customer_identities (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  customer_id CHAR(36) NOT NULL,
+  document_type VARCHAR(80) NOT NULL,
+  document_number VARCHAR(120) NULL,
+  first_name VARCHAR(120) NULL,
+  last_name VARCHAR(120) NULL,
+  father_name VARCHAR(120) NULL,
+  gender VARCHAR(30) NULL,
+  birth_place VARCHAR(190) NULL,
+  address VARCHAR(500) NULL,
+  postal_code VARCHAR(30) NULL,
+  metadata JSON NOT NULL,
+  verified_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_crm_customer_identities_customer FOREIGN KEY(customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE,
+  INDEX idx_crm_customer_identities_customer(customer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_customer_interactions (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  customer_id CHAR(36) NOT NULL,
+  channel VARCHAR(80) NOT NULL,
+  subject VARCHAR(190) NOT NULL,
+  body TEXT NOT NULL,
+  occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  actor_user_id CHAR(36) NULL,
+  metadata JSON NOT NULL,
+  CONSTRAINT fk_crm_interactions_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_interactions_customer FOREIGN KEY(customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_interactions_actor FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_crm_interactions_customer(customer_id,occurred_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_customer_purchases (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  customer_id CHAR(36) NOT NULL,
+  external_ref VARCHAR(120) NULL,
+  description VARCHAR(500) NOT NULL,
+  amount DECIMAL(20,2) NOT NULL DEFAULT 0,
+  status VARCHAR(30) NOT NULL DEFAULT 'completed',
+  purchased_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  metadata JSON NOT NULL,
+  CONSTRAINT fk_crm_purchases_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_purchases_customer FOREIGN KEY(customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE,
+  INDEX idx_crm_purchases_customer(customer_id,purchased_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_customer_financial_snapshots (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  customer_id CHAR(36) NOT NULL,
+  receivable DECIMAL(20,2) NOT NULL DEFAULT 0,
+  payable DECIMAL(20,2) NOT NULL DEFAULT 0,
+  credit_limit DECIMAL(20,2) NOT NULL DEFAULT 0,
+  credit_used DECIMAL(20,2) NOT NULL DEFAULT 0,
+  snapshot_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_crm_financial_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_financial_customer FOREIGN KEY(customer_id) REFERENCES crm_customers(id) ON DELETE CASCADE,
+  INDEX idx_crm_financial_customer(customer_id,snapshot_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS crm_customer_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  customer_id CHAR(36) NULL,
+  action VARCHAR(80) NOT NULL,
+  actor_user_id CHAR(36) NULL,
+  before_data JSON NULL,
+  after_data JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_crm_audit_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_crm_audit_customer FOREIGN KEY(customer_id) REFERENCES crm_customers(id) ON DELETE SET NULL,
+  CONSTRAINT fk_crm_audit_actor FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_crm_audit_customer(customer_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO identity_permissions(permission_key,title,module_key,action,description) VALUES
+('customer-360.read','مشاهده پرونده مشتری','04-customer-360','read','مشاهده پرونده، تعاملات و سوابق مشتری'),
+('customer-360.write','مدیریت پرونده مشتری','04-customer-360','write','ثبت و ویرایش مشتری، هویت، تعامل و سوابق')
+ON DUPLICATE KEY UPDATE title=VALUES(title),module_key=VALUES(module_key),action=VALUES(action),description=VALUES(description),is_active=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1 FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='customer-360.read'
+WHERE r.role_key IN ('admin','manager','viewer')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1 FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='customer-360.write'
+WHERE r.role_key IN ('admin','manager')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO schema_migrations(version) VALUES('0011_customer_360') ON DUPLICATE KEY UPDATE version=VALUES(version);
