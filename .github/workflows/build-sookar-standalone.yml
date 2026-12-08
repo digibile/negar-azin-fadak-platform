@@ -358,6 +358,41 @@ jobs:
           curl -fsS -b /tmp/sookar-cookies.txt -H "X-CSRF-Token: $CSRF" -X DELETE "http://127.0.0.1:8088/api/organization/organizations/$ORG_ID" | grep -q '"ok":true'
           echo ORG_DELETE_OK
           echo "PHP_TENANT_SCOPED_ORGANIZATION_CRUD_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
+          BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
+          PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
+          test -n "$BOOK_ID" && test -n "$PERIOD_ID"
+          echo ACCOUNTING_DEFAULT_BOOK_AND_PERIOD_OK
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"code\":\"ci-cash\",\"name\":\"حساب نقدی آزمون\",\"accountType\":\"asset\",\"accountMode\":\"hybrid\",\"bookId\":\"$BOOK_ID\"}" \
+            http://127.0.0.1:8088/api/accounting-finance/accounts > /tmp/account-cash.json
+          CASH_ACCOUNT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/account-cash.json"),true); echo $d["id"]??"";')"
+          test -n "$CASH_ACCOUNT_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"code\":\"ci-revenue\",\"name\":\"درآمد آزمون\",\"accountType\":\"revenue\",\"accountMode\":\"hybrid\",\"bookId\":\"$BOOK_ID\"}" \
+            http://127.0.0.1:8088/api/accounting-finance/accounts > /tmp/account-revenue.json
+          REVENUE_ACCOUNT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/account-revenue.json"),true); echo $d["id"]??"";')"
+          test -n "$REVENUE_ACCOUNT_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"code":"ci-cost","title":"مرکز هزینه آزمون","centerType":"cost"}' \
+            http://127.0.0.1:8088/api/accounting-finance/cost-centers > /tmp/accounting-center.json
+          ACCOUNTING_CENTER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-center.json"),true); echo $d["id"]??"";')"
+          test -n "$ACCOUNTING_CENTER_ID"
+          ACCOUNTING_DATE="$(date -u +%F)"
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-001\",\"documentDate\":\"$ACCOUNTING_DATE\",\"documentType\":\"journal\",\"description\":\"سند متوازن آزمون\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"costCenterId\":\"$ACCOUNTING_CENTER_ID\",\"debit\":1000,\"credit\":0},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":0,\"credit\":1000}]}" \
+            http://127.0.0.1:8088/api/accounting-finance/documents > /tmp/accounting-document.json
+          DOCUMENT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-document.json"),true); echo $d["id"]??"";')"
+          test -n "$DOCUMENT_ID"
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/accounting-finance/documents/$DOCUMENT_ID" | grep -q 'CI-001'
+          for status in submitted approved posted; do
+            curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+              -d "{\"status\":\"$status\"}" -X PATCH "http://127.0.0.1:8088/api/accounting-finance/documents/$DOCUMENT_ID/status" >/dev/null
+          done
+          curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/accounting-finance/reports" | grep -q 'ci-cash'
+          BAD_ACCOUNTING_DOC="$(curl -sS -o /tmp/accounting-unbalanced.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d "{\"bookId\":\"$BOOK_ID\",\"periodId\":\"$PERIOD_ID\",\"documentNo\":\"CI-BAD\",\"documentDate\":\"$ACCOUNTING_DATE\",\"lines\":[{\"accountId\":\"$CASH_ACCOUNT_ID\",\"debit\":1000,\"credit\":0},{\"accountId\":\"$REVENUE_ACCOUNT_ID\",\"debit\":500,\"credit\":0}]}" http://127.0.0.1:8088/api/accounting-finance/documents)"
+          test "$BAD_ACCOUNTING_DOC" = "400"
+          echo "PHP_ACCOUNTING_DOUBLE_ENTRY_AND_POSTING_GUARDS_OK"
           grep -q 'invalid_credentials_or_inactive_account' /tmp/identity.json
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -d '{"roleKey":"auditor","title":"حسابرس"}' http://127.0.0.1:8088/api/identity/roles | grep -q '"roleKey":"auditor"'
           curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" -X PUT -d '{"permissionKeys":["identity.users.read"]}' http://127.0.0.1:8088/api/identity/roles/auditor/permissions | grep -q '"identity.users.read"'
