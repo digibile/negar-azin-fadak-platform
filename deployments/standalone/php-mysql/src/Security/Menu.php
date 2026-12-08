@@ -148,7 +148,7 @@ final class Menu
 
         if ($path === '/api/platform/modules/15-menu-builder/records' && $method === 'GET') {
             self::guard($request, 'menus:manage');
-            $search = isset($_GET['q']) && is_string($_GET['q']) ? mb_strtolower(trim($_GET['q']), 'UTF-8') : '';
+            $search = isset($_GET['q']) && is_string($_GET['q']) ? strtolower(trim($_GET['q'])) : '';
             $q = $db->prepare("SELECT mi.id,mi.menu_key,mi.parent_id,p.menu_key AS parent_menu_key,mi.title,mi.path,mi.icon,mi.sort_order,mi.permission,mi.is_active,mi.children
                                FROM menu_items mi LEFT JOIN menu_items p ON p.id=mi.parent_id
                                WHERE (?='' OR LOWER(COALESCE(mi.menu_key,'')) LIKE CONCAT('%',?,'%') OR LOWER(mi.title) LIKE CONCAT('%',?,'%') OR LOWER(mi.path) LIKE CONCAT('%',?,'%'))
@@ -187,7 +187,6 @@ final class Menu
             $permission = trim((string)($data['permission'] ?? ''));
             $sort = filter_var($data['order-index'] ?? 0, FILTER_VALIDATE_INT);
             $active = (string)($data['status'] ?? 'پیش‌نویس') === 'فعال';
-            $this->unused = null;
             try {
                 $q = $db->prepare('INSERT INTO menu_items(menu_key,parent_id,title,path,icon,sort_order,permission,is_active,children) VALUES(?,?,?,?,?,?,?,?,?)');
                 $q->execute([$key,$parentId,$title,$pathValue,$icon !== '' ? $icon : null,$sort === false ? 0 : $sort,$permission !== '' ? $permission : null,$active ? 1 : 0,'[]']);
