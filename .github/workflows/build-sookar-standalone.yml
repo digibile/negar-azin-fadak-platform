@@ -394,6 +394,32 @@ jobs:
           grep -q 'CI-REF' /tmp/master-data-overview-after.json
           grep -q 'ci-piece' /tmp/master-data-overview-after.json
           echo "PHP_MASTER_DATA_SETS_CODES_UNITS_OK"
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/customer-360/overview > /tmp/customer-360-overview.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"customerNo":"CI-CUST-001","customerType":"individual","fullName":"مشتری آزمون","mobile":"09120000000","email":"customer@example.invalid","status":"active","notes":"پرونده آزمایشی"}' \
+            http://127.0.0.1:8088/api/customer-360/customers > /tmp/customer-created.json
+          CUSTOMER_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/customer-created.json"),true); echo $d["id"]??"";')"
+          if [ -z "$CUSTOMER_ID" ]; then cat /tmp/customer-created.json; exit 1; fi
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -X PATCH -d '{"fullName":"مشتری ویرایش‌شده آزمون","status":"active"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID" | grep -q 'مشتری ویرایش‌شده آزمون'
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"documentType":"national-id","documentNumber":"CI-NATIONAL-001","firstName":"مشتری","lastName":"آزمون","metadata":{"verified":false}}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/identities" >/tmp/customer-identity.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"channel":"internal","subject":"تماس آزمون","body":"ثبت تعامل آزمایشی"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/interactions" >/tmp/customer-interaction.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"externalRef":"CI-PURCHASE-001","description":"خرید آزمایشی","amount":"999999999999999999.99","status":"completed"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/purchases" >/tmp/customer-purchase.json
+          curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d '{"receivable":"999999999999999999.99","payable":"0.01","creditLimit":"123456789012345678.90","creditUsed":"0.01"}' \
+            "http://127.0.0.1:8088/api/customer-360/customers/$CUSTOMER_ID/financial" >/tmp/customer-financial.json
+          curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/customer-360/overview > /tmp/customer-360-overview-after.json
+          grep -q 'مشتری ویرایش‌شده آزمون' /tmp/customer-360-overview-after.json
+          grep -q '999999999999999999.99' /tmp/customer-360-overview-after.json
+          grep -q 'CI-PURCHASE-001' /tmp/customer-360-overview-after.json
+          echo "PHP_CUSTOMER_360_TENANT_CRM_AND_DECIMAL_SNAPSHOTS_OK"
           curl -fsS -b /tmp/sookar-cookies.txt http://127.0.0.1:8088/api/accounting-finance/overview > /tmp/accounting-overview.json
           BOOK_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["books"][0]["id"]??"";')"
           PERIOD_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-overview.json"),true); echo $d["periods"][0]["id"]??"";')"
