@@ -10,6 +10,7 @@ use Sookar\Security\Captcha;
 use Sookar\Database\Database;
 use Sookar\Security\Identity;
 use Sookar\Security\Otp;
+use Sookar\Security\TenantContext;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
@@ -103,6 +104,8 @@ try {
         }
         $user = Auth::login((string)($body['email'] ?? ''), (string)($body['password'] ?? ''));
         if (!$user) Response::json(['error' => 'اطلاعات ورود صحیح نیست'], 401);
+        Auth::setTenantContext(TenantContext::resolve($request, $user));
+        $user = Auth::user() ?? $user;
         Response::json(['user' => $user, 'csrfToken' => Auth::csrfToken()]);
     }
     if ($method === 'POST' && $path === '/api/auth/logout') {
