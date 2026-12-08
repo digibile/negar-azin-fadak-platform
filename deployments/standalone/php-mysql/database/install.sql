@@ -599,3 +599,28 @@ WHERE r.role_key IN ('admin','manager')
 ON DUPLICATE KEY UPDATE granted=1;
 
 INSERT INTO schema_migrations(version) VALUES('0008_accounting_finance_core') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+
+CREATE TABLE IF NOT EXISTS security_policies (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  policy_key VARCHAR(120) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 0,
+  config JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_security_policies_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  UNIQUE KEY uq_security_policies_tenant_key(tenant_id,policy_key),
+  INDEX idx_security_policies_enabled(tenant_id,enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO identity_permissions(permission_key,title,module_key,action,description) VALUES
+('users:manage','مدیریت امنیت کاربران','17-security','manage','مدیریت کاربران، نشست‌ها و سیاست‌های امنیتی')
+ON DUPLICATE KEY UPDATE title=VALUES(title),module_key=VALUES(module_key),action=VALUES(action),description=VALUES(description),is_active=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT role_key,'users:manage',1 FROM identity_roles WHERE role_key IN ('admin','manager')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO schema_migrations(version) VALUES('0009_security_management') ON DUPLICATE KEY UPDATE version=VALUES(version);
