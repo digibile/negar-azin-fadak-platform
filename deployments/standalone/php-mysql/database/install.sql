@@ -415,3 +415,187 @@ CREATE TABLE IF NOT EXISTS organization_settings (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO schema_migrations(version) VALUES('0007_organization_management') ON DUPLICATE KEY UPDATE version=VALUES(version);
+
+
+CREATE TABLE IF NOT EXISTS accounting_books (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  code VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  book_mode VARCHAR(20) NOT NULL DEFAULT 'hybrid',
+  currency VARCHAR(8) NOT NULL DEFAULT 'IRR',
+  fiscal_year INT NULL,
+  is_default TINYINT(1) NOT NULL DEFAULT 0,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_books_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT chk_accounting_books_mode CHECK(book_mode IN ('official','internal','hybrid')),
+  UNIQUE KEY uq_accounting_books_tenant_code(tenant_id,code),
+  INDEX idx_accounting_books_tenant_status(tenant_id,status,is_default)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  code VARCHAR(100) NOT NULL,
+  name VARCHAR(190) NOT NULL,
+  account_type VARCHAR(40) NOT NULL DEFAULT 'general',
+  account_mode VARCHAR(20) NOT NULL DEFAULT 'hybrid',
+  book_id CHAR(36) NULL,
+  external_code VARCHAR(100) NULL,
+  parent_id CHAR(36) NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  account_level INT NULL,
+  account_nature VARCHAR(30) NULL,
+  normal_balance VARCHAR(10) NULL,
+  is_postable TINYINT(1) NOT NULL DEFAULT 1,
+  is_control_account TINYINT(1) NOT NULL DEFAULT 0,
+  is_active TINYINT(1) NOT NULL DEFAULT 1,
+  description TEXT NOT NULL,
+  analytic_required TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_ledger_accounts_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ledger_accounts_book FOREIGN KEY(book_id) REFERENCES accounting_books(id) ON DELETE SET NULL,
+  CONSTRAINT fk_ledger_accounts_parent FOREIGN KEY(parent_id) REFERENCES ledger_accounts(id) ON DELETE RESTRICT,
+  CONSTRAINT chk_ledger_accounts_mode CHECK(account_mode IN ('official','internal','hybrid')),
+  UNIQUE KEY uq_ledger_accounts_tenant_code(tenant_id,code),
+  INDEX idx_ledger_accounts_book(tenant_id,book_id,account_mode),
+  INDEX idx_ledger_accounts_parent(tenant_id,parent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS accounting_fiscal_periods (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  book_id CHAR(36) NOT NULL,
+  code VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  starts_on DATE NOT NULL,
+  ends_on DATE NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'open',
+  closed_at DATETIME NULL,
+  closed_by CHAR(36) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_periods_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_accounting_periods_book FOREIGN KEY(book_id) REFERENCES accounting_books(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_accounting_periods_closed_by FOREIGN KEY(closed_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_accounting_periods_status CHECK(status IN ('open','closed','locked')),
+  CONSTRAINT chk_accounting_periods_dates CHECK(ends_on>=starts_on),
+  UNIQUE KEY uq_accounting_periods_tenant_book_code(tenant_id,book_id,code),
+  INDEX idx_accounting_periods_lookup(tenant_id,book_id,status,starts_on)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS accounting_cost_centers (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  code VARCHAR(80) NOT NULL,
+  title VARCHAR(190) NOT NULL,
+  parent_id CHAR(36) NULL,
+  center_type VARCHAR(20) NOT NULL DEFAULT 'cost',
+  manager_user_id CHAR(36) NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_cost_centers_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_accounting_cost_centers_parent FOREIGN KEY(parent_id) REFERENCES accounting_cost_centers(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_accounting_cost_centers_manager FOREIGN KEY(manager_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_accounting_cost_centers_type CHECK(center_type IN ('cost','revenue','profit')),
+  CONSTRAINT chk_accounting_cost_centers_status CHECK(status IN ('active','inactive')),
+  UNIQUE KEY uq_accounting_cost_centers_tenant_code(tenant_id,code),
+  INDEX idx_accounting_cost_centers_parent(tenant_id,parent_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS accounting_documents (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  book_id CHAR(36) NOT NULL,
+  period_id CHAR(36) NULL,
+  document_no VARCHAR(100) NOT NULL,
+  document_date DATE NOT NULL,
+  document_type VARCHAR(40) NOT NULL DEFAULT 'journal',
+  description TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'draft',
+  source_type VARCHAR(80) NOT NULL DEFAULT 'manual',
+  source_id VARCHAR(120) NULL,
+  source_module VARCHAR(80) NOT NULL DEFAULT 'manual',
+  source_document_id CHAR(36) NULL,
+  is_automatic TINYINT(1) NOT NULL DEFAULT 0,
+  reversal_of_id CHAR(36) NULL,
+  created_by CHAR(36) NULL,
+  approved_by CHAR(36) NULL,
+  posted_by CHAR(36) NULL,
+  posted_at DATETIME NULL,
+  posting_message TEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_documents_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_accounting_documents_book FOREIGN KEY(book_id) REFERENCES accounting_books(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_accounting_documents_period FOREIGN KEY(period_id) REFERENCES accounting_fiscal_periods(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_accounting_documents_reversal FOREIGN KEY(reversal_of_id) REFERENCES accounting_documents(id) ON DELETE SET NULL,
+  CONSTRAINT fk_accounting_documents_created_by FOREIGN KEY(created_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_accounting_documents_approved_by FOREIGN KEY(approved_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_accounting_documents_posted_by FOREIGN KEY(posted_by) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT chk_accounting_documents_status CHECK(status IN ('draft','submitted','approved','posted','void')),
+  UNIQUE KEY uq_accounting_documents_tenant_book_no(tenant_id,book_id,document_no),
+  INDEX idx_accounting_documents_period(tenant_id,period_id,status,document_date),
+  INDEX idx_accounting_documents_source(tenant_id,source_module,source_document_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS accounting_document_lines (
+  id CHAR(36) NOT NULL PRIMARY KEY,
+  document_id CHAR(36) NOT NULL,
+  line_no INT NOT NULL,
+  account_id CHAR(36) NOT NULL,
+  cost_center_id CHAR(36) NULL,
+  description VARCHAR(500) NOT NULL DEFAULT '',
+  debit DECIMAL(20,2) NOT NULL DEFAULT 0,
+  credit DECIMAL(20,2) NOT NULL DEFAULT 0,
+  dimensions JSON NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_document_lines_document FOREIGN KEY(document_id) REFERENCES accounting_documents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_accounting_document_lines_account FOREIGN KEY(account_id) REFERENCES ledger_accounts(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_accounting_document_lines_center FOREIGN KEY(cost_center_id) REFERENCES accounting_cost_centers(id) ON DELETE SET NULL,
+  CONSTRAINT chk_accounting_document_lines_debit CHECK(debit>=0),
+  CONSTRAINT chk_accounting_document_lines_credit CHECK(credit>=0),
+  CONSTRAINT chk_accounting_document_lines_side CHECK((debit>0 AND credit=0) OR (credit>0 AND debit=0)),
+  UNIQUE KEY uq_accounting_document_lines_no(document_id,line_no),
+  INDEX idx_accounting_document_lines_account(account_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS accounting_finance_audit (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  tenant_id CHAR(36) NOT NULL,
+  entity_type VARCHAR(80) NOT NULL,
+  entity_id VARCHAR(120) NULL,
+  action VARCHAR(80) NOT NULL,
+  actor_user_id CHAR(36) NULL,
+  before_data JSON NULL,
+  after_data JSON NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_accounting_audit_tenant FOREIGN KEY(tenant_id) REFERENCES tenants(id) ON DELETE CASCADE,
+  CONSTRAINT fk_accounting_audit_actor FOREIGN KEY(actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_accounting_audit_lookup(tenant_id,created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO identity_permissions(permission_key,title,module_key,action,description) VALUES
+('accounting-finance.read','مشاهده حسابداری و مالی','08-accounting-finance','read','مشاهده دفاتر، حساب‌ها، اسناد و گزارش‌ها'),
+('accounting-finance.write','مدیریت حسابداری و مالی','08-accounting-finance','write','مدیریت حساب‌ها، دوره‌ها و اسناد مالی')
+ON DUPLICATE KEY UPDATE title=VALUES(title),module_key=VALUES(module_key),action=VALUES(action),description=VALUES(description),is_active=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1
+FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='accounting-finance.read'
+WHERE r.role_key IN ('admin','manager','viewer')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT r.role_key,p.permission_key,1
+FROM identity_roles r
+JOIN identity_permissions p ON p.permission_key='accounting-finance.write'
+WHERE r.role_key IN ('admin','manager')
+ON DUPLICATE KEY UPDATE granted=1;
+
+INSERT INTO schema_migrations(version) VALUES('0008_accounting_finance_core') ON DUPLICATE KEY UPDATE version=VALUES(version);
