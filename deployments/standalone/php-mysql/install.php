@@ -14,7 +14,7 @@ $installMutex = null;
 
 // Installer credentials must never be submitted over plain HTTP.
 $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off');
-if (!$isHttps && strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) !== 'https') {
+if (!$isHttps) {
     page('اتصال امن لازم است', '<h1>اتصال امن لازم است</h1><p>برای جلوگیری از افشای گذرواژه پایگاه داده و مدیر، نصب فقط از طریق HTTPS انجام می‌شود.</p>');
 }
 
