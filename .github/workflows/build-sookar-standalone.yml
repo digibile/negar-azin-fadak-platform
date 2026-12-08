@@ -262,7 +262,7 @@ jobs:
           php -S 127.0.0.1:8088 -t public public/index.php >/tmp/sookar-php-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
-          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/root-entity-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json /tmp/accounting-overview.json /tmp/account-cash.json /tmp/account-revenue.json /tmp/accounting-center.json /tmp/accounting-document.json /tmp/accounting-unbalanced.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
+          trap 'status=$?; echo "PHP_SMOKE_TEST_FAILED exit=$status"; echo "===== PHP SERVER LOG ====="; cat /tmp/sookar-php-server.log || true; echo "===== RESPONSE FILES ====="; for f in /tmp/health.json /tmp/otp-bad-phone.json /tmp/otp-bad-code.json /tmp/captcha.json /tmp/login.json /tmp/bad-login.json /tmp/identity.json /tmp/identity-audit.json /tmp/auditor-login.json /tmp/auditor-overview.json /tmp/organization-overview.json /tmp/org-created.json /tmp/root-entity-created.json /tmp/entity-created.json /tmp/center-created.json /tmp/ownership-created.json /tmp/accounting-overview.json /tmp/account-cash.json /tmp/account-revenue.json /tmp/accounting-center.json /tmp/accounting-document.json /tmp/accounting-unbalanced.json /tmp/accounting-precision.json; do if [ -f "$f" ]; then echo "--- $f"; cat "$f"; echo; fi; done; exit "$status"' ERR
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8088/health >/tmp/health.json; then break; fi
             sleep 1
@@ -384,6 +384,11 @@ jobs:
             http://127.0.0.1:8088/api/accounting-finance/documents > /tmp/accounting-document.json
           DOCUMENT_ID="$(php -r '$d=json_decode(file_get_contents("/tmp/accounting-document.json"),true); echo $d["id"]??"";')"
           test -n "$DOCUMENT_ID"
+          PRECISION_STATUS="$(curl -sS -o /tmp/accounting-precision.json -w '%{http_code}' -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
+            -d "{\\"bookId\\":\\"$BOOK_ID\\",\\"periodId\\":\\"$PERIOD_ID\\",\\"documentNo\\":\\"CI-PRECISION-LOSS\\",\\"documentDate\\":\\"$ACCOUNTING_DATE\\",\\"lines\\":[{\\"accountId\\":\\"$CASH_ACCOUNT_ID\\",\\"debit\\":\\"999999999999999999.99\\",\\"credit\\":\\"0\\"},{\\"accountId\\":\\"$REVENUE_ACCOUNT_ID\\",\\"debit\\":\\"0\\",\\"credit\\":\\"999999999999999999.98\\"}]}" \
+            http://127.0.0.1:8088/api/accounting-finance/documents)"
+          test "$PRECISION_STATUS" = "400"
+          echo "PHP_ACCOUNTING_ARBITRARY_PRECISION_REJECTION_OK"
           curl -fsS -b /tmp/sookar-cookies.txt "http://127.0.0.1:8088/api/accounting-finance/documents/$DOCUMENT_ID" | grep -q 'CI-001'
           for status in submitted approved posted; do
             curl -fsS -b /tmp/sookar-cookies.txt -H 'Content-Type: application/json' -H "X-CSRF-Token: $CSRF" \
