@@ -43,8 +43,8 @@ final class Identity {
     $groups=$db->query('SELECT g.id,g.group_key,g.title,g.description,g.is_active,COUNT(gm.user_id) member_count FROM identity_groups g LEFT JOIN identity_group_members gm ON gm.group_id=g.id GROUP BY g.id ORDER BY g.title')->fetchAll();
     $members=$db->query('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id ORDER BY gm.group_id,u.full_name')->fetchAll();
    }else{
-    $q=$db->prepare('SELECT g.id,g.group_key,g.title,g.description,g.is_active,1 member_count FROM identity_groups g JOIN identity_group_members gm ON gm.group_id=g.id WHERE gm.user_id=? AND g.tenant_id=? ORDER BY g.title');$q->execute([$u['id'],$u['tenantId']??'']);$groups=$q->fetchAll();
-    $q=$db->prepare('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id JOIN identity_groups g ON g.id=gm.group_id WHERE gm.user_id=? AND g.tenant_id=? ORDER BY gm.group_id');$q->execute([$u['id'],$u['tenantId']??'']);$members=$q->fetchAll();
+    $q=$db->prepare('SELECT g.id,g.group_key,g.title,g.description,g.is_active,1 member_count FROM identity_groups g JOIN identity_group_members gm ON gm.group_id=g.id WHERE gm.user_id=? AND (g.tenant_id=? OR g.tenant_id IS NULL) ORDER BY g.title');$q->execute([$u['id'],$u['tenantId']??'']);$groups=$q->fetchAll();
+    $q=$db->prepare('SELECT gm.group_id,gm.user_id,u.full_name,u.email FROM identity_group_members gm JOIN users u ON u.id=gm.user_id JOIN identity_groups g ON g.id=gm.group_id WHERE gm.user_id=? AND (g.tenant_id=? OR g.tenant_id IS NULL) ORDER BY gm.group_id');$q->execute([$u['id'],$u['tenantId']??'']);$members=$q->fetchAll();
    }
    $loginSql=$admin?'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events ORDER BY occurred_at DESC LIMIT 100':'SELECT id,user_id,email,success,failure_reason,ip_address,occurred_at FROM security_login_events WHERE user_id=? ORDER BY occurred_at DESC LIMIT 100';
    $loginQ=$db->prepare($loginSql);$loginQ->execute($admin?[]:[$u['id']]);$logins=$loginQ->fetchAll();
@@ -106,7 +106,10 @@ final class Identity {
    Response::json(['group_id'=>(int)$m[1],'user_id'=>$userId,'alreadyMember'=>$q->rowCount()===0],201);
   }
   if(preg_match('#^/api/identity/groups/([0-9]+)/members/([0-9a-f-]{36})$#iD',$path,$m)&&$method==='DELETE'){
-   self::guard($r,'identity.users.write');$q=$db->prepare('DELETE FROM identity_group_members WHERE group_id=? AND user_id=?');$q->execute([(int)$m[1],$m[2]]);
+   $actor=self::guard($r,'identity.users.write');
+   if(!self::admin($actor)&&!self::sameTenantUser($actor,$m[2]))Response::json(['error'=>'کاربر در سازمان فعال شما نیست'],404);
+   $deleteSql=self::admin($actor)?'DELETE FROM identity_group_members WHERE group_id=? AND user_id=?':'DELETE gm FROM identity_group_members gm JOIN identity_groups g ON g.id=gm.group_id WHERE gm.group_id=? AND gm.user_id=? AND g.tenant_id=?';
+   $q=$db->prepare($deleteSql);$q->execute(self::admin($actor)?[(int)$m[1],$m[2]]:[(int)$m[1],$m[2],(string)($actor['tenantId']??'')]);
    if(!$q->rowCount())Response::json(['error'=>'عضویت گروه پیدا نشد'],404);Audit::record(self::user(),'identity.group.member_removed','group',(string)$m[1],['userId'=>$m[2]]);Response::json(['ok'=>true]);
   }
   return false;
