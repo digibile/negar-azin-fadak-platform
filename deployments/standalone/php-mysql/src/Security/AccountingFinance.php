@@ -50,9 +50,37 @@ final class AccountingFinance
     {
         $q=Database::connection()->prepare("SELECT 1 FROM {$table} WHERE id=? AND tenant_id=? LIMIT 1");$q->execute([$id,$tenantId]);return (bool)$q->fetchColumn();
     }
-    private static function amount(mixed $value): ?float
+    private static function amount(mixed $value): ?string
     {
-        if(!is_numeric($value))return null;$n=(float)$value;return is_finite($n)&&$n>=0?$n:null;
+        if(!is_string($value)&&!is_int($value)&&!is_float($value))return null;
+        if(is_float($value)&&!is_finite($value))return null;
+        $raw=is_float($value)?json_encode($value,JSON_PRESERVE_ZERO_FRACTION):(string)$value;
+        if(!is_string($raw))return null;
+        $raw=trim($raw);
+        if(!preg_match('/^(?:0|[1-9][0-9]{0,17})(?:\\.([0-9]{1,2}))?$/D',$raw,$m))return null;
+        [$whole,$fraction]=array_pad(explode('.',$raw,2),2,'');
+        $whole=ltrim($whole,'0');if($whole==='')$whole='0';
+        return $whole.'.'.str_pad($fraction,2,'0');
+    }
+    private static function minorUnits(string $amount): string
+    {
+        $digits=str_replace('.','',$amount);$digits=ltrim($digits,'0');return $digits===''?'0':$digits;
+    }
+    private static function addUnsigned(string $left,string $right): string
+    {
+        $i=strlen($left)-1;$j=strlen($right)-1;$carry=0;$out='';
+        while($i>=0||$j>=0||$carry>0){
+            $sum=($i>=0?(int)$left[$i--]:0)+($j>=0?(int)$right[$j--]:0)+$carry;
+            $out=(string)($sum%10).$out;$carry=intdiv($sum,10);
+        }
+        $out=ltrim($out,'0');return $out===''?'0':$out;
+    }
+    private static function compareUnsigned(string $left,string $right): int
+    {
+        $left=ltrim($left,'0');$right=ltrim($right,'0');
+        if($left==='')$left='0';if($right==='')$right='0';
+        if(strlen($left)!==strlen($right))return strlen($left)<=>strlen($right);
+        return strcmp($left,$right)<=>0;
     }
 
     public static function dispatch(Request $request,string $path,string $method): bool
@@ -135,23 +163,27 @@ final class AccountingFinance
             if(!$book||!$number||!self::date($date)||!is_array($lines)||count($lines)<2||strlen($number)>100)Response::json(['error'=>'سند و حداقل دو ردیف معتبر لازم است'],400);
             if(!self::belongs('accounting_books',$book,(string)$t['id']))Response::json(['error'=>'دفتر حسابداری پیدا نشد'],404);
             if($period){$q=$db->prepare('SELECT * FROM accounting_fiscal_periods WHERE id=? AND tenant_id=?');$q->execute([$period,$t['id']]);$periodRow=$q->fetch();if(!$periodRow)Response::json(['error'=>'دوره مالی پیدا نشد'],404);if($periodRow['status']!=='open'||$periodRow['book_id']!==$book||$date<$periodRow['starts_on']||$date>$periodRow['ends_on'])Response::json(['error'=>'دوره مالی برای این تاریخ باز نیست'],409);}
-            $debit=0.0;$credit=0.0;$normalized=[];
+            $debitMinor='0';$creditMinor='0';$normalized=[];
             foreach($lines as $line){
                 if(!is_array($line))Response::json(['error'=>'ردیف سند نامعتبر است'],400);
                 $account=self::clean($line['accountId']??null);$center=self::clean($line['costCenterId']??null);$d=self::amount($line['debit']??0);$cr=self::amount($line['credit']??0);
-                if(!$account||$d===null||$cr===null||(($d>0)===($cr>0)))Response::json(['error'=>'هر ردیف باید فقط بدهکار یا بستانکار باشد'],400);
+                if(!$account||$d===null||$cr===null)Response::json(['error'=>'هر ردیف باید فقط بدهکار یا بستانکار باشد'],400);
+                $dMinor=self::minorUnits($d);$crMinor=self::minorUnits($cr);
+                $dPositive=self::compareUnsigned($dMinor,'0')>0;$creditPositive=self::compareUnsigned($crMinor,'0')>0;
+                if($dPositive===$creditPositive)Response::json(['error'=>'هر ردیف باید فقط بدهکار یا بستانکار باشد'],400);
                 if(!self::belongs('ledger_accounts',$account,(string)$t['id']))Response::json(['error'=>'حساب ردیف سند معتبر نیست'],400);
                 if($center&&!self::belongs('accounting_cost_centers',$center,(string)$t['id']))Response::json(['error'=>'مرکز هزینه ردیف سند معتبر نیست'],400);
-                $debit+=$d;$credit+=$cr;$normalized[]=['account'=>$account,'center'=>$center,'debit'=>$d,'credit'=>$cr,'description'=>self::clean($line['description']??null)??'','dimensions'=>json_encode($line['dimensions']??new \stdClass(),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)];
+                $debitMinor=self::addUnsigned($debitMinor,$dMinor);$creditMinor=self::addUnsigned($creditMinor,$crMinor);
+                $normalized[]=['account'=>$account,'center'=>$center,'debit'=>$d,'credit'=>$cr,'description'=>self::clean($line['description']??null)??'','dimensions'=>json_encode($line['dimensions']??new \stdClass(),JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR)];
             }
-            if($debit<=0||abs($debit-$credit)>0.005)Response::json(['error'=>'جمع بدهکار و بستانکار سند باید برابر و بیشتر از صفر باشد'],400);
+            if(self::compareUnsigned($debitMinor,'0')<=0||self::compareUnsigned($debitMinor,$creditMinor)!==0)Response::json(['error'=>'جمع بدهکار و بستانکار سند باید برابر و بیشتر از صفر باشد'],400);
             $id=self::uuid();$db->beginTransaction();
             try{
                 $q=$db->prepare('INSERT INTO accounting_documents(id,tenant_id,book_id,period_id,document_no,document_date,document_type,description,created_by) VALUES(?,?,?,?,?,?,?,?,?)');
                 $q->execute([$id,$t['id'],$book,$period,$number,$date,$type,$description,$user['id']]);
                 $lineQ=$db->prepare('INSERT INTO accounting_document_lines(id,document_id,line_no,account_id,cost_center_id,description,debit,credit,dimensions) VALUES(?,?,?,?,?,?,?,?,?)');
                 foreach($normalized as $index=>$line)$lineQ->execute([self::uuid(),$id,$index+1,$line['account'],$line['center'],$line['description'],$line['debit'],$line['credit'],$line['dimensions']]);
-                self::audit($user,(string)$t['id'],'accounting_document',$id,'create',null,['documentNo'=>$number,'debit'=>$debit,'credit'=>$credit]);
+                self::audit($user,(string)$t['id'],'accounting_document',$id,'create',null,['documentNo'=>$number,'debitMinor'=>$debitMinor,'creditMinor'=>$creditMinor]);
                 $db->commit();
             }catch(\Throwable $e){if($db->inTransaction())$db->rollBack();if($e instanceof \PDOException&&$e->getCode()==='23000')Response::json(['error'=>'شماره سند در این دفتر تکراری است'],409);throw $e;}
             $q=$db->prepare('SELECT * FROM accounting_documents WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
@@ -170,8 +202,8 @@ final class AccountingFinance
             if(!in_array($status,$flow[$old['status']]??[],true))Response::json(['error'=>'تغییر وضعیت سند مجاز نیست'],409);
             if($status==='posted'){
                 if($old['period_id']){$q=$db->prepare("SELECT status FROM accounting_fiscal_periods WHERE id=? AND tenant_id=?");$q->execute([$old['period_id'],$t['id']]);if($q->fetchColumn()!=='open')Response::json(['error'=>'دوره مالی بسته یا قفل شده است'],409);}
-                $q=$db->prepare('SELECT COALESCE(SUM(debit),0) debit,COALESCE(SUM(credit),0) credit,COUNT(*) line_count FROM accounting_document_lines WHERE document_id=?');$q->execute([$id]);$totals=$q->fetch();
-                if((int)$totals['line_count']<2||(float)$totals['debit']<=0||abs((float)$totals['debit']-(float)$totals['credit'])>0.005)Response::json(['error'=>'سند نامتوازن است و قابل قطعی‌کردن نیست'],409);
+                $q=$db->prepare('SELECT COALESCE(SUM(debit),0) AS debit,COALESCE(SUM(credit),0) AS credit,COUNT(*) AS line_count,(COALESCE(SUM(debit),0)=COALESCE(SUM(credit),0)) AS is_balanced FROM accounting_document_lines WHERE document_id=?');$q->execute([$id]);$totals=$q->fetch();
+                if((int)$totals['line_count']<2||(string)$totals['is_balanced']!=='1'||(string)$totals['debit']==='0.00')Response::json(['error'=>'سند نامتوازن است و قابل قطعی‌کردن نیست'],409);
             }
             $q=$db->prepare("UPDATE accounting_documents SET status=?,approved_by=CASE WHEN ?='approved' THEN ? ELSE approved_by END,posted_by=CASE WHEN ?='posted' THEN ? ELSE posted_by END,posted_at=CASE WHEN ?='posted' THEN UTC_TIMESTAMP() ELSE posted_at END,updated_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?");
             $q->execute([$status,$status,$user['id'],$status,$user['id'],$status,$id,$t['id']]);$q=$db->prepare('SELECT * FROM accounting_documents WHERE id=?');$q->execute([$id]);$row=$q->fetch();self::audit($user,(string)$t['id'],'accounting_document',$id,'status',$old,$row);Response::json($row);
