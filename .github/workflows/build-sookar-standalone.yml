@@ -458,7 +458,7 @@ jobs:
           node <<'NODE'
           const fs = require("node:fs");
           const html = fs.readFileSync("deployments/standalone/php-mysql/public/dashboard.html", "utf8");
-          const scripts = [...html.matchAll(/<script[^>]*>([\\s\\S]*?)<\\/script>/gi)].map(x => x[1]).filter(x => x.trim());
+          const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map(x => x[1]).filter(x => x.trim());
           if (!scripts.length) throw new Error("PHP dashboard has no application script.");
           for (const source of scripts) new Function(source);
           for (const required of ["/api/dashboard/menu-tree", "/api/organization/overview", "/api/auth/logout"]) {
