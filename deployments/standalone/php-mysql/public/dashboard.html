@@ -297,10 +297,69 @@ async function renderMasterData(){
     for(const item of data.units||[]){const row=node('div','list-row');row.append(node('span','',item.title+' ('+(item.symbol||item.unit_key)+')'),node('small','',item.unit_type+' | '+item.factor+' '+item.base_unit_key));units.append(row);}
   }catch(err){showError(err);}
 }
+async function renderCustomer360(){
+  const root=$('workspace');root.replaceChildren(pageHeader('پرونده ۳۶۰ درجه مشتری','اطلاعات هویتی، ارتباطات، خریدها و وضعیت مالی هر مشتری.'));
+  try{
+    const data=await api('/api/customer-360/overview');
+    const panel=(title)=>{const p=node('section','panel');p.append(node('h2','',title));root.append(p);return p;};
+    const field=(name,label,type='text')=>{const wrap=node('div');wrap.append(node('label','',label));const input=node('input');input.name=name;input.type=type;input.required=true;wrap.append(input);return {wrap,input};};
+    const customerOptions=(data.customers||[]).map(x=>({value:x.id,label:x.customer_no+' - '+x.full_name}));
+    const customerSelect=()=>{const wrap=node('div');wrap.append(node('label','','مشتری'));const s=node('select');s.name='customerId';s.required=true;for(const x of customerOptions){const o=node('option','',x.label);o.value=x.value;s.append(o);}wrap.append(s);return wrap;};
+
+    const customerPanel=panel('ثبت مشتری جدید');
+    const customerForm=node('form','form-grid'),number=field('customerNo','شماره مشتری'),name=field('fullName','نام کامل'),mobile=field('mobile','موبایل'),email=field('email','ایمیل');
+    const typeWrap=node('div');typeWrap.append(node('label','','نوع مشتری'));const type=node('select');type.name='customerType';for(const x of [{value:'individual',label:'حقیقی'},{value:'company',label:'حقوقی'}]){const o=node('option','',x.label);o.value=x.value;type.append(o);}typeWrap.append(type);
+    const notes=field('notes','یادداشت');
+    customerForm.append(number.wrap,name.wrap,typeWrap,mobile.wrap,email.wrap,notes.wrap);
+    const customerSubmit=node('button','btn primary','ثبت مشتری');customerSubmit.type='submit';customerForm.append(customerSubmit);
+    customerForm.addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/customer-360/customers',{method:'POST',body:JSON.stringify(Object.fromEntries(new FormData(customerForm)))});renderCustomer360();}catch(err){showError(err);}});
+    customerPanel.append(customerForm);
+
+    const identityPanel=panel('ثبت اطلاعات هویتی');
+    const identityForm=node('form','form-grid'),identityType=field('documentType','نوع مدرک'),documentNumber=field('documentNumber','شماره مدرک'),first=field('firstName','نام'),last=field('lastName','نام خانوادگی'),father=field('fatherName','نام پدر'),birthPlace=field('birthPlace','محل تولد'),address=field('address','نشانی'),postal=field('postalCode','کد پستی');
+    identityType.input.value='national-id';
+    identityForm.append(customerSelect(),identityType.wrap,documentNumber.wrap,first.wrap,last.wrap,father.wrap,birthPlace.wrap,address.wrap,postal.wrap);
+    const identitySubmit=node('button','btn primary','ثبت هویت');identitySubmit.type='submit';identityForm.append(identitySubmit);
+    identityForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(identityForm));const id=d.customerId;delete d.customerId;try{await api('/api/customer-360/customers/'+encodeURIComponent(id)+'/identities',{method:'POST',body:JSON.stringify(d)});renderCustomer360();}catch(err){showError(err);}});
+    identityPanel.append(identityForm);
+
+    const interactionPanel=panel('ثبت تعامل با مشتری');
+    const interactionForm=node('form','form-grid'),channel=field('channel','کانال ارتباط'),subject=field('subject','موضوع'),body=field('body','شرح تعامل');
+    interactionForm.append(customerSelect(),channel.wrap,subject.wrap,body.wrap);
+    const interactionSubmit=node('button','btn primary','ثبت تعامل');interactionSubmit.type='submit';interactionForm.append(interactionSubmit);
+    interactionForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(interactionForm));const id=d.customerId;delete d.customerId;try{await api('/api/customer-360/customers/'+encodeURIComponent(id)+'/interactions',{method:'POST',body:JSON.stringify(d)});renderCustomer360();}catch(err){showError(err);}});
+    interactionPanel.append(interactionForm);
+
+    const purchasePanel=panel('ثبت خرید مشتری');
+    const purchaseForm=node('form','form-grid'),external=field('externalRef','شناسه بیرونی'),description=field('description','شرح خرید'),amount=field('amount','مبلغ','text');
+    purchaseForm.append(customerSelect(),external.wrap,description.wrap,amount.wrap);
+    const purchaseSubmit=node('button','btn primary','ثبت خرید');purchaseSubmit.type='submit';purchaseForm.append(purchaseSubmit);
+    purchaseForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(purchaseForm));const id=d.customerId;delete d.customerId;d.amount=String(d.amount||'').trim();try{await api('/api/customer-360/customers/'+encodeURIComponent(id)+'/purchases',{method:'POST',body:JSON.stringify(d)});renderCustomer360();}catch(err){showError(err);}});
+    purchasePanel.append(purchaseForm);
+
+    const financialPanel=panel('ثبت تصویر مالی مشتری');
+    const financialForm=node('form','form-grid'),receivable=field('receivable','مطالبات','text'),payable=field('payable','بدهی','text'),creditLimit=field('creditLimit','سقف اعتبار','text'),creditUsed=field('creditUsed','اعتبار مصرف‌شده','text');
+    financialForm.append(customerSelect(),receivable.wrap,payable.wrap,creditLimit.wrap,creditUsed.wrap);
+    const financialSubmit=node('button','btn primary','ثبت تصویر مالی');financialSubmit.type='submit';financialForm.append(financialSubmit);
+    financialForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(financialForm));const id=d.customerId;delete d.customerId;for(const key of ['receivable','payable','creditLimit','creditUsed'])d[key]=String(d[key]||'0').trim();try{await api('/api/customer-360/customers/'+encodeURIComponent(id)+'/financial',{method:'POST',body:JSON.stringify(d)});renderCustomer360();}catch(err){showError(err);}});
+    financialPanel.append(financialForm);
+
+    const customers=panel('فهرست مشتریان');
+    if(!customerOptions.length)customers.append(node('div','empty','مشتری ثبت نشده است.'));
+    for(const customer of data.customers||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',customer.full_name),node('small','',customer.customer_no+' | '+(customer.mobile||'بدون موبایل')+' | '+customer.status));row.append(info);customers.append(row);}
+    const interactions=panel('تعاملات اخیر');
+    for(const item of data.interactions||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.full_name+' | '+item.subject),node('small','',item.channel+' | '+item.occurred_at));row.append(info);interactions.append(row);}
+    const purchases=panel('خریدهای ثبت‌شده');
+    for(const item of data.purchases||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.full_name+' | '+item.description),node('small','',item.external_ref||''));row.append(info,node('span','status',String(item.amount)));purchases.append(row);}
+    const financial=panel('آخرین تصاویر مالی');
+    for(const item of data.financial||[]){const row=node('div','list-row'),info=node('div');info.append(node('strong','',item.full_name),node('small','',item.snapshot_at));row.append(info,node('small','', 'مطالبات '+item.receivable+' | بدهی '+item.payable+' | سقف '+item.credit_limit+' | مصرف '+item.credit_used));financial.append(row);}
+  }catch(err){showError(err);}
+}
 function openMenu(item){
   if(item.menu_key==='01-dashboard'){renderOverview();return;}
   if(item.menu_key==='02-organizations'){renderOrganizations();return;}
   if(item.menu_key==='03-users-access'){renderIdentity();return;}
+  if(item.menu_key==='04-customers-360'){renderCustomer360();return;}
   if(item.menu_key==='08-accounting-finance'){renderAccounting();return;}
   if(item.menu_key==='15-menu-builder'){renderMenuBuilder();return;}
   if(item.menu_key==='20-system-settings'){renderMasterData();return;}
