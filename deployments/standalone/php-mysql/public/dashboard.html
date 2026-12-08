@@ -192,7 +192,7 @@ async function renderAccounting(){
     const amount=field('amount','مبلغ','number');amount.input.min='0.01';amount.input.step='0.01';
     docForm.append(docNo.wrap,docDate.wrap,docDescription.wrap,debitAccount.wrap,creditAccount.wrap,costCenter.wrap,amount.wrap);
     const docSubmit=node('button','btn primary','ثبت پیش‌نویس سند');docSubmit.type='submit';docForm.append(docSubmit);
-    docForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(docForm));const value=Number(d.amount);const body={bookId:book?.id,periodId:period?.id,documentNo:d.documentNo,documentDate:d.documentDate,description:d.description,documentType:'journal',lines:[{accountId:d.debitAccountId,costCenterId:d.costCenterId||null,debit:value,credit:0,description:'بدهکار'},{accountId:d.creditAccountId,debit:0,credit:value,description:'بستانکار'}]};try{await api('/api/accounting-finance/documents',{method:'POST',body:JSON.stringify(body)});renderAccounting();}catch(err){showError(err);}});
+    docForm.addEventListener('submit',async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(docForm));const value=String(d.amount||'').trim();const body={bookId:book?.id,periodId:period?.id,documentNo:d.documentNo,documentDate:d.documentDate,description:d.description,documentType:'journal',lines:[{accountId:d.debitAccountId,costCenterId:d.costCenterId||null,debit:value,credit:'0.00',description:'بدهکار'},{accountId:d.creditAccountId,debit:'0.00',credit:value,description:'بستانکار'}]};try{await api('/api/accounting-finance/documents',{method:'POST',body:JSON.stringify(body)});renderAccounting();}catch(err){showError(err);}});
     docPanel.append(docForm);
 
     const booksPanel=panel('دفاتر و دوره‌های مالی');
