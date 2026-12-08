@@ -369,7 +369,7 @@ jobs:
           grep -q 'نصب آسان سوکار' /tmp/sookar-installer-page
           SESSION_ID="$(sed -n 's/^Set-Cookie: sookar_install_v2=\([^;]*\).*/\1/ip' /tmp/sookar-installer-headers | tr -d '\r' | head -n1)"
           test -n "$SESSION_ID"
-          FORM_TOKEN="$(php -r '$s=file_get_contents("/tmp/sookar-installer-page"); if(!preg_match("/name=\\"token\\" value=\\"([a-f0-9]+)\\"/",$s,$m)) exit(1); echo $m[1];')"
+          FORM_TOKEN="$(sed -n 's/.*name="token" value="\\([a-f0-9]*\\)".*/\\1/p' /tmp/sookar-installer-page | head -n1)"
           test -n "$FORM_TOKEN"
           curl -fsS -H "Cookie: sookar_install_v2=$SESSION_ID" \
             --data-urlencode "token=$FORM_TOKEN" \
