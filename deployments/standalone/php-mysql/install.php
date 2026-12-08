@@ -52,7 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $statement = trim($statement);
             if ($statement !== '') $pdo->exec($statement);
         }
-        $hash = password_hash($adminPass, PASSWORD_ARGON2ID);
+        $algo = defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;\n        $hash = password_hash($adminPass, $algo);\n        if (!is_string($hash) || $hash === '') throw new RuntimeException('ساخت گذرواژه مدیر ناموفق بود.');
         $uuidBytes = random_bytes(16);
         $uuidBytes[6] = chr((ord($uuidBytes[6]) & 0x0f) | 0x40);
         $uuidBytes[8] = chr((ord($uuidBytes[8]) & 0x3f) | 0x80);
