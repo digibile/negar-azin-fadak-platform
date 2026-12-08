@@ -1,8 +1,8 @@
 # سوکار مستقل نسل دوم | PHP + MySQL
 
 نسخه هدف: **2.0.0**  
-مخصوص هاست اشتراکی DirectAdmin/cPanel و Apache با PHP-FPM  
-نیازمندی: PHP 8.2+، افزونه PDO MySQL، MySQL 8.0+ یا MariaDB سازگار، Apache mod_rewrite
+مخصوص هاست DirectAdmin/cPanel با Apache/PHP-FPM یا Nginx/PHP-FPM  
+نیازمندی: PHP 8.2+، افزونه PDO MySQL، MySQL 8.0+ یا MariaDB سازگار؛ برای Apache ماژول mod_rewrite و برای Nginx قواعد فایل `nginx-security.conf`
 
 ## نصب آسان از مرورگر
 
