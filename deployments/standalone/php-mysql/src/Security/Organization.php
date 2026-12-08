@@ -92,7 +92,7 @@ final class Organization
             $q=$db->prepare('INSERT INTO organizations(id,tenant_id,code,name,organization_type,national_id,registration_no,economic_code) VALUES(?,?,?,?,?,?,?,?)');
             try{$q->execute([$id,$t['id'],$code,$name,self::clean($b['organizationType']??null)??'company',self::clean($b['nationalId']??null),self::clean($b['registrationNo']??null),self::clean($b['economicCode']??null)]);}
             catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'کد سازمان تکراری است'],409);throw $e;}
-            self::audit($user,(string)$t['id'],'organization.created,'organization',$id,['code'=>$code,'name'=>$name]);
+            self::audit($user,(string)$t['id'],'organization.created','organization',$id,['code'=>$code,'name'=>$name]);
             $q=$db->prepare('SELECT * FROM organizations WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
         }
 
@@ -101,7 +101,7 @@ final class Organization
             if(!self::belongs('organizations',$id,(string)$t['id']))Response::json(['error'=>'سازمان پیدا نشد'],404);
             $q=$db->prepare('UPDATE organizations SET name=COALESCE(?,name),organization_type=COALESCE(?,organization_type),national_id=?,registration_no=?,economic_code=?,status=COALESCE(?,status),updated_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?');
             $q->execute([self::clean($b['name']??null),self::clean($b['organizationType']??null),self::clean($b['nationalId']??null),self::clean($b['registrationNo']??null),self::clean($b['economicCode']??null),self::clean($b['status']??null),$id,$t['id']]);
-            self::audit($user,(string)$t['id'],'organization.updated,'organization',$id);
+            self::audit($user,(string)$t['id'],'organization.updated','organization',$id);
             $q=$db->prepare('SELECT * FROM organizations WHERE id=? AND tenant_id=?');$q->execute([$id,$t['id']]);Response::json($q->fetch());
         }
 
@@ -110,7 +110,7 @@ final class Organization
             if(!self::belongs('organizations',$id,(string)$t['id']))Response::json(['error'=>'سازمان پیدا نشد'],404);
             foreach(['organization_entities','organization_centers'] as $table){$q=$db->prepare("SELECT 1 FROM {$table} WHERE organization_id=? AND tenant_id=? LIMIT 1");$q->execute([$id,$t['id']]);if($q->fetchColumn())Response::json(['error'=>'این سازمان هنوز موجودیت یا مرکز مدیریتی وابسته دارد؛ ابتدا وابستگی‌ها را منتقل یا حذف کنید.'],409);}
             $db->prepare('DELETE FROM organizations WHERE id=? AND tenant_id=?')->execute([$id,$t['id']]);
-            self::audit($user,(string)$t['id'],'organization.deleted,'organization',$id);Response::json(['ok'=>true,'id'=>$id]);
+            self::audit($user,(string)$t['id'],'organization.deleted','organization',$id);Response::json(['ok'=>true,'id'=>$id]);
         }
 
         if($path==='/api/organization/entities'&&$method==='POST'){
@@ -124,7 +124,7 @@ final class Organization
             if($parent&&!self::belongs('organization_entities',$parent,(string)$t['id']))Response::json(['error'=>'موجودیت والد متعلق به این محدوده نیست'],400);
             $id=self::uuid();$q=$db->prepare('INSERT INTO organization_entities(id,tenant_id,organization_id,parent_id,entity_type,code,name,address,phone,manager_name,metadata) VALUES(?,?,?,?,?,?,?,?,?,?,?)');
             $q->execute([$id,$t['id'],$org,$parent,$type,$code,$name,self::clean($b['address']??null),self::clean($b['phone']??null),self::clean($b['managerName']??null),self::json($b['metadata']??[])]);
-            self::audit($user,(string)$t['id'],'organization.entity.created,'organization-entity',$id,['code'=>$code,'type'=>$type]);
+            self::audit($user,(string)$t['id'],'organization.entity.created','organization-entity',$id,['code'=>$code,'type'=>$type]);
             $q=$db->prepare('SELECT * FROM organization_entities WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
         }
 
@@ -141,7 +141,7 @@ final class Organization
             self::noEntityCycle($id,$parent,(string)$t['id']);
             $q=$db->prepare('UPDATE organization_entities SET organization_id=COALESCE(?,organization_id),parent_id=?,entity_type=COALESCE(?,entity_type),code=COALESCE(?,code),name=COALESCE(?,name),address=?,phone=?,manager_name=?,status=COALESCE(?,status),metadata=COALESCE(?,metadata),updated_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?');
             $q->execute([$org,$parent,$type,$code,$name,self::clean($b['address']??null),self::clean($b['phone']??null),self::clean($b['managerName']??null),self::clean($b['status']??null),isset($b['metadata'])?self::json($b['metadata']):null,$id,$t['id']]);
-            self::audit($user,(string)$t['id'],'organization.entity.updated,'organization-entity',$id);
+            self::audit($user,(string)$t['id'],'organization.entity.updated','organization-entity',$id);
             $q=$db->prepare('SELECT * FROM organization_entities WHERE id=? AND tenant_id=?');$q->execute([$id,$t['id']]);Response::json($q->fetch());
         }
 
@@ -153,7 +153,7 @@ final class Organization
             $q=$db->prepare('SELECT 1 FROM organization_ownership WHERE tenant_id=? AND (owner_entity_id=? OR owned_entity_id=?) LIMIT 1');$q->execute([$t['id'],$id,$id]);
             if($children||$q->fetchColumn())Response::json(['error'=>'این موجودیت زیرمجموعه یا رابطه مالکیت دارد؛ ابتدا وابستگی‌ها را مدیریت کنید.'],409);
             $db->prepare('DELETE FROM organization_entities WHERE id=? AND tenant_id=?')->execute([$id,$t['id']]);
-            self::audit($user,(string)$t['id'],'organization.entity.deleted,'organization-entity',$id);Response::json(['ok'=>true,'id'=>$id]);
+            self::audit($user,(string)$t['id'],'organization.entity.deleted','organization-entity',$id);Response::json(['ok'=>true,'id'=>$id]);
         }
 
         if($path==='/api/organization/centers'&&$method==='POST'){
@@ -165,7 +165,7 @@ final class Organization
             if($parent){$q=$db->prepare('SELECT 1 FROM organization_centers WHERE id=? AND tenant_id=? AND center_type=?');$q->execute([$parent,$t['id'],$type]);if(!$q->fetchColumn())Response::json(['error'=>'مرکز والد نامعتبر است'],400);}
             $id=self::uuid();$q=$db->prepare('INSERT INTO organization_centers(id,tenant_id,organization_id,center_type,code,name,parent_id,metadata) VALUES(?,?,?,?,?,?,?,?)');
             try{$q->execute([$id,$t['id'],$org,$type,$code,$name,$parent,self::json($b['metadata']??[])]);}catch(\PDOException $e){if($e->getCode()==='23000')Response::json(['error'=>'کد مرکز در این نوع تکراری است'],409);throw $e;}
-            self::audit($user,(string)$t['id'],'organization.center.created,'organization-center',$id,['code'=>$code,'type'=>$type]);$q=$db->prepare('SELECT * FROM organization_centers WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
+            self::audit($user,(string)$t['id'],'organization.center.created','organization-center',$id,['code'=>$code,'type'=>$type]);$q=$db->prepare('SELECT * FROM organization_centers WHERE id=?');$q->execute([$id]);Response::json($q->fetch(),201);
         }
 
         if(preg_match('#^/api/organization/centers/([a-f0-9-]{36})$#iD',$path,$m)&&$method==='PATCH'){
@@ -181,13 +181,13 @@ final class Organization
             self::noCenterCycle($id,$parent,(string)$t['id']);
             $q=$db->prepare('UPDATE organization_centers SET organization_id=COALESCE(?,organization_id),center_type=?,code=COALESCE(?,code),name=COALESCE(?,name),parent_id=?,status=COALESCE(?,status),metadata=COALESCE(?,metadata),updated_at=UTC_TIMESTAMP() WHERE id=? AND tenant_id=?');
             $q->execute([$org,$type,$code,$name,$parent,self::clean($b['status']??null),isset($b['metadata'])?self::json($b['metadata']):null,$id,$t['id']]);
-            self::audit($user,(string)$t['id'],'organization.center.updated,'organization-center',$id);$q=$db->prepare('SELECT * FROM organization_centers WHERE id=? AND tenant_id=?');$q->execute([$id,$t['id']]);Response::json($q->fetch());
+            self::audit($user,(string)$t['id'],'organization.center.updated','organization-center',$id);$q=$db->prepare('SELECT * FROM organization_centers WHERE id=? AND tenant_id=?');$q->execute([$id,$t['id']]);Response::json($q->fetch());
         }
 
         if(preg_match('#^/api/organization/centers/([a-f0-9-]{36})$#iD',$path,$m)&&$method==='DELETE'){
             [$user,$t]=self::guard($request);$id=$m[1];if(!self::belongs('organization_centers',$id,(string)$t['id']))Response::json(['error'=>'مرکز پیدا نشد'],404);
             $q=$db->prepare('SELECT 1 FROM organization_centers WHERE parent_id=? AND tenant_id=? LIMIT 1');$q->execute([$id,$t['id']]);if($q->fetchColumn())Response::json(['error'=>'این مرکز دارای زیرمجموعه است؛ ابتدا مراکز وابسته را منتقل کنید.'],409);
-            $db->prepare('DELETE FROM organization_centers WHERE id=? AND tenant_id=?')->execute([$id,$t['id']]);self::audit($user,(string)$t['id'],'organization.center.deleted,'organization-center',$id);Response::json(['ok'=>true,'id'=>$id]);
+            $db->prepare('DELETE FROM organization_centers WHERE id=? AND tenant_id=?')->execute([$id,$t['id']]);self::audit($user,(string)$t['id'],'organization.center.deleted','organization-center',$id);Response::json(['ok'=>true,'id'=>$id]);
         }
 
         if($path==='/api/organization/ownership'&&$method==='POST'){
@@ -197,12 +197,12 @@ final class Organization
             $type=self::clean($b['ownershipType']??null)??'direct';if(!in_array($type,['direct','indirect','joint'],true))Response::json(['error'=>'نوع مالکیت معتبر نیست'],400);
             $id=self::uuid();$q=$db->prepare('INSERT INTO organization_ownership(id,tenant_id,owner_entity_id,owned_entity_id,ownership_percent,ownership_type) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ownership_percent=VALUES(ownership_percent),ownership_type=VALUES(ownership_type),status="active"');
             $q->execute([$id,$t['id'],$owner,$owned,$percent,$type]);$q=$db->prepare('SELECT * FROM organization_ownership WHERE tenant_id=? AND owner_entity_id=? AND owned_entity_id=?');$q->execute([$t['id'],$owner,$owned]);$row=$q->fetch();
-            self::audit($user,(string)$t['id'],'organization.ownership.upserted,'organization-ownership',(string)$row['id'],['owner'=>$owner,'owned'=>$owned,'percent'=>$percent]);Response::json($row,201);
+            self::audit($user,(string)$t['id'],'organization.ownership.upserted','organization-ownership',(string)$row['id'],['owner'=>$owner,'owned'=>$owned,'percent'=>$percent]);Response::json($row,201);
         }
 
         if(preg_match('#^/api/organization/ownership/([a-f0-9-]{36})$#iD',$path,$m)&&$method==='DELETE'){
             [$user,$t]=self::guard($request);$id=$m[1];$q=$db->prepare('DELETE FROM organization_ownership WHERE id=? AND tenant_id=?');$q->execute([$id,$t['id']]);
-            if(!$q->rowCount())Response::json(['error'=>'رابطه مالکیت پیدا نشد'],404);self::audit($user,(string)$t['id'],'organization.ownership.deleted,'organization-ownership',$id);Response::json(['ok'=>true,'id'=>$id]);
+            if(!$q->rowCount())Response::json(['error'=>'رابطه مالکیت پیدا نشد'],404);self::audit($user,(string)$t['id'],'organization.ownership.deleted','organization-ownership',$id);Response::json(['ok'=>true,'id'=>$id]);
         }
 
         if(preg_match('#^/api/organization/settings/([a-f0-9-]{36})/([a-zA-Z0-9._:-]+)$#iD',$path,$m)&&$method==='PUT'){
@@ -212,7 +212,7 @@ final class Organization
             $id=self::uuid();$value=self::json($request->json()['value']??[]);
             $q=$db->prepare('INSERT INTO organization_settings(id,tenant_id,organization_id,setting_key,setting_value) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE setting_value=VALUES(setting_value),updated_at=UTC_TIMESTAMP()');
             $q->execute([$id,$t['id'],$orgId,$key,$value]);$q=$db->prepare('SELECT * FROM organization_settings WHERE tenant_id=? AND organization_id=? AND setting_key=?');$q->execute([$t['id'],$orgId,$key]);$row=$q->fetch();
-            self::audit($user,(string)$t['id'],'organization.setting.updated,'organization-setting',(string)$row['id'],['key'=>$key]);Response::json($row);
+            self::audit($user,(string)$t['id'],'organization.setting.updated','organization-setting',(string)$row['id'],['key'=>$key]);Response::json($row);
         }
 
         return false;
