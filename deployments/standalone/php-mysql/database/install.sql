@@ -224,6 +224,16 @@ WHERE p.permission_key IN (
 )
 ON DUPLICATE KEY UPDATE granted=1;
 
+INSERT INTO identity_role_permissions(role_key,permission_key,granted)
+SELECT 'viewer',p.permission_key,1
+FROM identity_permissions p
+WHERE p.permission_key IN (
+  'modules:command-center:read','modules:governance:read','modules:identity:read',
+  'modules:customer-360:read','modules:smart-calendar:read','modules:business-rules:read',
+  'modules:sla:read','modules:accounting-finance:read','modules:09-commerce-stores:read'
+)
+ON DUPLICATE KEY UPDATE granted=1;
+
 INSERT INTO menu_items(menu_key,title,path,sort_order,permission,children,is_active,parent_id) VALUES
 ('01-dashboard','پنل مدیریت','/admin',1,'modules:command-center:read','[]',1,NULL),
 ('02-organizations','پنل سازمان‌ها و شرکت‌ها','/modules/?code=02-organizations',2,'modules:governance:read','[]',1,NULL),
