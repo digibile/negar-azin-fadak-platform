@@ -15,6 +15,7 @@ use Sookar\Security\Organization;
 use Sookar\Security\AccountingFinance;
 use Sookar\Security\SecurityManagement;
 use Sookar\Security\MasterData;
+use Sookar\Security\Customer360;
 
 $request = Request::fromGlobals();
 $pathForUi = $request->path();
@@ -99,6 +100,7 @@ try {
     if (AccountingFinance::dispatch($request, $path, $method)) { exit; }
     if (SecurityManagement::dispatch($request, $path, $method)) { exit; }
     if (MasterData::dispatch($request, $path, $method)) { exit; }
+    if (Customer360::dispatch($request, $path, $method)) { exit; }
     if (Identity::dispatch($request, $path, $method)) { exit; }
     if (Otp::dispatch($request, $path, $method)) { exit; }
     if ($method === 'GET' && $path === '/health') {
