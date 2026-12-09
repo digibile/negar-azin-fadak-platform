@@ -114,7 +114,7 @@ checkoutRouter.get("/api/marketplace/orders/:id",requireAuth,asyncHandler(async(
  if(!o.rowCount)return res.status(404).json({error:"سفارش پیدا نشد"});
  if(!(await canAccessCustomer(req,o.rows[0].customer_ref,"order:manage")))return res.status(403).json({error:"دسترسی به این سفارش مجاز نیست"});
  const [items,payment,refund,deliveryQuote]=await Promise.all([
-  query("select oi.*,p.sku,p.title from marketplace_order_items oi join products p on p.id=oi.product_id where oi.order_id=$1 order by oi.created_at",[req.params.id]),
+  query("select oi.*,p.sku,p.title from marketplace_order_items oi join products p on p.id=oi.product_id where oi.tenant_id=$1 and oi.order_id=$2 order by oi.created_at",[t.id,req.params.id]),
   query("select id,payment_no,amount,method,status,provider_code,paid_at,created_at from marketplace_payments where order_id=$1 and tenant_id=$2 order by created_at desc",[req.params.id,t.id]),
   query("select refund_no,amount,reason,status,created_at from marketplace_refunds where order_id=$1 and tenant_id=$2 order by created_at desc",[req.params.id,t.id]),
   query("select id,version,currency,carrier_cost,customer_charge,carrier_name,service_name,estimated_business_days_min,estimated_business_days_max,notes,expires_at,status,created_at from marketplace_delivery_quotes where tenant_id=$1 and order_id=$2 and status='offered' order by version desc limit 1",[t.id,req.params.id])
@@ -243,7 +243,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/payment",requireAuth,asyncHandl
   if(customerShipping>carrierCost)paymentLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",credit:customerShipping-carrierCost});
   if(carrierCost>customerShipping)paymentLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",debit:carrierCost-customerShipping});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"PAY-"+p.rows[0].payment_no,sourceType:"marketplace_payment",sourceId:p.rows[0].id,description:"ثبت پرداخت سفارش "+o.rows[0].order_no,createdBy:(req as any).user.id,currency:o.rows[0].currency||"IRR",lines:paymentLedgerLines});
-  const items=await client.query("select * from marketplace_order_items where order_id=$1",[o.rows[0].id]);
+  const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,o.rows[0].id]);
   for(const item of items.rows){
    await client.query("update product_inventory set quantity=quantity-$1,reserved_quantity=reserved_quantity-$1,updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4",[item.quantity,t.id,item.product_id,o.rows[0].store_id]);
    await client.query("insert into inventory_movements(tenant_id,product_id,store_id,movement_type,quantity,reference_type,reference_id,created_by) values($1,$2,$3,'sale',$4,'marketplace_order',$5,$6)",[t.id,item.product_id,o.rows[0].store_id,-Number(item.quantity),o.rows[0].id,(req as any).user.id]);
@@ -317,7 +317,7 @@ checkoutRouter.post("/api/marketplace/payments/:paymentId/verify",requireAuth,as
   if(verifiedCustomerShipping>verifiedCarrierCost)verifiedLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",credit:verifiedCustomerShipping-verifiedCarrierCost});
   if(verifiedCarrierCost>verifiedCustomerShipping)verifiedLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",debit:verifiedCarrierCost-verifiedCustomerShipping});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"PAY-"+payment.payment_no,sourceType:"marketplace_payment",sourceId:payment.id,description:"ثبت پرداخت سفارش "+payment.order_no,createdBy:(req as any).user.id,currency:payment.currency||"IRR",lines:verifiedLedgerLines});
-  const items=await client.query("select * from marketplace_order_items where order_id=$1",[payment.order_id]);
+  const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,payment.order_id]);
   for(const item of items.rows){
    const stock=await client.query("update product_inventory set quantity=quantity-$1,reserved_quantity=greatest(0,reserved_quantity-$1),updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4 and quantity >= $1 returning product_id",[item.quantity,t.id,item.product_id,payment.store_id]);
    if(!stock.rowCount){await client.query("rollback");return res.status(409).json({error:"موجودی رزروشده برای نهایی‌سازی پرداخت کافی نیست"});}
@@ -335,60 +335,135 @@ checkoutRouter.post("/api/marketplace/payments/:paymentId/verify",requireAuth,as
 }));
 checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePermission("payment:refund"),asyncHandler(async(req,res)=>{
  const t=await ctx(req);if(!t)return res.status(403).json({error:"محدوده سازمانی معتبر پیدا نشد"});
- const client=await pool.connect();
+ let client:any=await pool.connect();
  try{
   await client.query("begin");
   const o=await client.query("select * from marketplace_orders where id=$1 and tenant_id=$2 for update",[req.params.id,t.id]);
   if(!o.rowCount){await client.query("rollback");return res.status(404).json({error:"سفارش پیدا نشد"});}
-  const order=o.rows[0];
+  let order=o.rows[0];
   if(order.status==="refunded"){
    const existingRefund=await client.query("select * from marketplace_refunds where tenant_id=$1 and order_id=$2 and status='refunded' order by created_at desc limit 1",[t.id,order.id]);
    if(existingRefund.rowCount){await client.query("commit");return res.status(200).json({refund:existingRefund.rows[0],order:{id:order.id,status:"refunded"},idempotent:true});}
   }
   if(!["paid","processing","delivered","returned"].includes(order.status)){await client.query("rollback");return res.status(409).json({error:"فقط سفارش پرداخت‌شده قابل بازگشت وجه است"});}
-  const settlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
-  for(const linked of settlementLink.rows){
-   if(!["pending","approved"].includes(linked.status))continue;
-   await client.query("delete from seller_settlement_items where tenant_id=$1 and settlement_id=$2 and order_id=$3",[t.id,linked.id,order.id]);
-   const totals=await client.query("select count(*)::int as item_count,coalesce(sum(si.gross_amount),0) as gross,coalesce(sum(si.commission_amount),0) as commission,coalesce(sum(si.net_amount),0) as net,count(distinct coalesce(nullif(upper(trim(o.currency)),''),'IRR'))::int as currency_count,min(coalesce(nullif(upper(trim(o.currency)),''),'IRR')) as single_currency from seller_settlement_items si join marketplace_orders o on o.id=si.order_id where si.tenant_id=$1 and si.settlement_id=$2",[t.id,linked.id]);
-   const nextStatus=totals.rows[0].item_count===0&&Number(linked.adjustment_amount)===0?"reversed":linked.status;
-   await client.query("update seller_settlements set gross_amount=$3,commission_amount=$4,net_amount=$5+$6,status=$7,currency=case when $8::int=1 then $9 else currency end,updated_at=now() where id=$1 and tenant_id=$2",[linked.id,t.id,totals.rows[0].gross,totals.rows[0].commission,totals.rows[0].net,linked.adjustment_amount,nextStatus,totals.rows[0].currency_count,totals.rows[0].single_currency]);
-   await client.query("insert into platform_audit_events(tenant_id,actor_user_id,action,entity_type,entity_id,after_data) values($1,$2,'settlement.order_removed_for_refund','seller_settlement',$3,$4)",[t.id,(req as any).user.id,linked.id,JSON.stringify({orderId:order.id,reason:"refund_before_payout",remainingOrders:totals.rows[0].item_count})]);
+  const preflightSettlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount,ss.payable_id from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
+  // A partially paid aggregate payable has no per-order payment allocation yet.
+  // Refuse to refund until that allocation is reconciled; otherwise the payable
+  // and its historical bank receipts would disagree.
+  const pendingRefundPreflight=await client.query("select id from marketplace_refunds where tenant_id=$1 and order_id=$2 and status='pending' limit 1",[t.id,order.id]);
+  if(preflightSettlementLink.rows.some((linked:any)=>linked.status==="partially_paid")&&!pendingRefundPreflight.rowCount){
+   await client.query("rollback");
+   return res.status(409).json({error:"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص پرداخت‌های آن تسویه را تعیین تکلیف کنید"});
   }
-  const payment=await client.query("select * from marketplace_payments where tenant_id=$1 and order_id=$2 and status='paid' order by paid_at desc nulls last,created_at desc limit 1 for update",[t.id,order.id]);
+let payment=await client.query("select * from marketplace_payments where tenant_id=$1 and order_id=$2 and status='paid' order by paid_at desc nulls last,created_at desc limit 1 for update",[t.id,order.id]);
   if(!payment.rowCount){await client.query("rollback");return res.status(409).json({error:"پرداخت موفق سفارش پیدا نشد"});}
-  const existing=await client.query("select * from marketplace_refunds where tenant_id=$1 and payment_id=$2 and status='refunded'",[t.id,payment.rows[0].id]);
-  if(existing.rowCount){await client.query("commit");return res.status(200).json({refund:existing.rows[0],order:{id:order.id,status:"refunded"},idempotent:true});}
-  let refundProviderCode=payment.rows[0].provider_code,refundProviderTransactionId=payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref||"",refundProviderPayload:any={};
-  if(payment.rows[0].provider_code==="credit_facility"){
-   if(!order.credit_facility_ref){await client.query("rollback");return res.status(409).json({error:"مرجع تسهیلات اعتبار خرید روی سفارش ثبت نشده است"});}
-   const facility=await client.query("select id,status from lendtech_facilities where id=$1 and tenant_ref=$2 for update",[order.credit_facility_ref,t.id]);
-   if(!facility.rowCount){await client.query("rollback");return res.status(404).json({error:"تسهیلات اعتباری سفارش پیدا نشد"});}
-   await client.query("update lendtech_facilities set available_amount=available_amount+$1,updated_at=now() where id=$2",[Number(payment.rows[0].amount),order.credit_facility_ref]);
-   refundProviderPayload={creditFacilityId:order.credit_facility_ref,restoredAmount:Number(payment.rows[0].amount)};
-  }else{
-   const provider=getPaymentProvider(payment.rows[0].provider_code);
-   const providerResult=await provider.refundPayment({providerTransactionId:payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref||"",amount:Number(payment.rows[0].amount),idempotencyKey:"marketplace-refund-"+payment.rows[0].id,metadata:{orderId:order.id,paymentId:payment.rows[0].id,idempotencyKey:"marketplace-refund-"+payment.rows[0].id}});
-   if(providerResult.status!=="refunded"){await client.query("rollback");return res.status(409).json({error:"درگاه بازگشت وجه را تأیید نکرد",status:providerResult.status});}
-   refundProviderCode=provider.code;
-   refundProviderTransactionId=providerResult.providerTransactionId;
-   refundProviderPayload=providerResult.providerPayload;
+  if(!Number.isFinite(Number(payment.rows[0].amount))||Math.abs(Number(payment.rows[0].amount)-Number(order.total_amount))>0.005){
+   await client.query("rollback");
+   return res.status(409).json({error:"مبلغ پرداخت با مبلغ نهایی سفارش یکسان نیست؛ بازگشت وجه خودکار متوقف شد"});
   }
-  const refundNo=s(req.body?.refundNo,100)||("REF-"+Date.now()+"-"+order.id.slice(0,8));
-  const rr=await client.query("insert into marketplace_refunds(tenant_id,order_id,payment_id,refund_no,amount,reason,status,provider_code,provider_transaction_id,provider_refund_transaction_id,provider_payload,created_by) values($1,$2,$3,$4,$5,$6,'refunded',$7,$8,$9,$10,$11) returning *",[t.id,order.id,payment.rows[0].id,refundNo,Number(payment.rows[0].amount),s(req.body?.reason,500)||null,refundProviderCode,payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref,refundProviderTransactionId,JSON.stringify(refundProviderPayload),(req as any).user.id]);
+  const completed=await client.query("select * from marketplace_refunds where tenant_id=$1 and payment_id=$2 and status='refunded'",[t.id,payment.rows[0].id]);
+   if(completed.rowCount){await client.query("commit");return res.status(200).json({refund:completed.rows[0],order:{id:order.id,status:"refunded"},idempotent:true});}
+   const providerIdempotencyKey="marketplace-refund-"+payment.rows[0].id;
+   let refundOperation=await client.query("select * from marketplace_refunds where tenant_id=$1 and payment_id=$2 and status='pending' for update",[t.id,payment.rows[0].id]);
+   const refundNo=refundOperation.rows[0]?.refund_no||s(req.body?.refundNo,100)||("REF-"+Date.now()+"-"+order.id.slice(0,8));
+   if(!refundOperation.rowCount){
+    refundOperation=await client.query("insert into marketplace_refunds(tenant_id,order_id,payment_id,refund_no,amount,reason,status,provider_code,provider_transaction_id,provider_idempotency_key,provider_payload,created_by) values($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11) returning *",[t.id,order.id,payment.rows[0].id,refundNo,Number(payment.rows[0].amount),s(req.body?.reason,500)||null,payment.rows[0].provider_code,payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref,providerIdempotencyKey,JSON.stringify({phase:"prepared"}),(req as any).user.id]);
+   }else if(refundOperation.rows[0].provider_idempotency_key!==providerIdempotencyKey){
+    await client.query("rollback");return res.status(409).json({error:"کلید یکتای بازپرداخت با تلاش قبلی مطابقت ندارد"});
+   }
+   const refundOperationId=refundOperation.rows[0].id;
+   await client.query("commit");
+   client.release();client=undefined;
+
+   let refundProviderCode=payment.rows[0].provider_code;
+   let refundProviderTransactionId=payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref||"";
+   let refundProviderPayload:any={};
+   if(payment.rows[0].provider_code==="credit_facility"){
+    refundProviderPayload={creditFacilityId:order.credit_facility_ref,restoredAmount:Number(payment.rows[0].amount)};
+   }else{
+    try{
+     const provider=getPaymentProvider(payment.rows[0].provider_code);
+     const providerResult=await provider.refundPayment({providerTransactionId:payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref||"",amount:Number(payment.rows[0].amount),idempotencyKey:providerIdempotencyKey,metadata:{orderId:order.id,paymentId:payment.rows[0].id,refundId:refundOperationId,idempotencyKey:providerIdempotencyKey}});
+     refundProviderCode=provider.code;
+     refundProviderTransactionId=providerResult.providerTransactionId;
+     refundProviderPayload=providerResult.providerPayload;
+     if(providerResult.status!=="refunded"){
+      await pool.query("update marketplace_refunds set last_attempt_at=now(),last_error=$2,provider_payload=$3,updated_at=now() where id=$1 and tenant_id=$4 and status='pending'",[refundOperationId,"درگاه هنوز بازپرداخت را قطعی نکرده است: "+providerResult.status,JSON.stringify(providerResult.providerPayload),t.id]);
+      return res.status(202).json({status:"pending",refundId:refundOperationId,message:"درخواست بازپرداخت ثبت شده و نتیجه درگاه هنوز قطعی نیست"});
+     }
+    }catch(providerError:any){
+     await pool.query("update marketplace_refunds set last_attempt_at=now(),last_error=$2,updated_at=now() where id=$1 and tenant_id=$3 and status='pending'",[refundOperationId,String(providerError?.message||providerError).slice(0,1000),t.id]);
+     return res.status(202).json({status:"pending",refundId:refundOperationId,message:"نتیجه درخواست درگاه نامشخص است؛ همان درخواست با کلید یکتا قابل پیگیری مجدد است"});
+    }
+   }
+
+   client=await pool.connect();
+   await client.query("begin");
+   const currentOrder=await client.query("select * from marketplace_orders where id=$1 and tenant_id=$2 for update",[order.id,t.id]);
+   if(!currentOrder.rowCount){await client.query("rollback");return res.status(404).json({error:"سفارش پس از پاسخ درگاه پیدا نشد؛ عملیات بازپرداخت برای تطبیق دستی باقی ماند"});}
+   order=currentOrder.rows[0];
+   const currentPayment=await client.query("select * from marketplace_payments where id=$1 and tenant_id=$2 for update",[payment.rows[0].id,t.id]);
+   if(!currentPayment.rowCount){await client.query("rollback");return res.status(409).json({error:"پرداخت اصلی پس از پاسخ درگاه پیدا نشد؛ بازپرداخت نیازمند تطبیق دستی است"});}
+   if(currentPayment.rows[0].status==="refunded"){
+    const already=await client.query("select * from marketplace_refunds where id=$1 and tenant_id=$2",[refundOperationId,t.id]);
+    await client.query("commit");return res.status(200).json({refund:already.rows[0],order:{id:order.id,status:order.status},idempotent:true});
+   }
+   const lockedRefund=await client.query("select * from marketplace_refunds where id=$1 and tenant_id=$2 and status='pending' for update",[refundOperationId,t.id]);
+   if(!lockedRefund.rowCount){await client.query("rollback");return res.status(409).json({error:"وضعیت درخواست بازپرداخت تغییر کرده است؛ تطبیق لازم است"});}
+   const settlementLink=await client.query("select ss.id,ss.seller_id,ss.status,ss.adjustment_amount,ss.payable_id from seller_settlement_items si join seller_settlements ss on ss.id=si.settlement_id and ss.tenant_id=si.tenant_id where si.tenant_id=$1 and si.order_id=$2 for update of ss",[t.id,order.id]);
+   if(settlementLink.rows.some((linked:any)=>linked.status==="partially_paid")){
+    await client.query("update marketplace_refunds set provider_code=$2,provider_refund_transaction_id=$3,provider_payload=$4,last_attempt_at=now(),last_error=$5,updated_at=now() where id=$1 and tenant_id=$6",[refundOperationId,refundProviderCode,refundProviderTransactionId,JSON.stringify(refundProviderPayload),"تسویه فروشنده بخشی پرداخت شده است؛ ابتدا تخصیص بانکی آن باید تعیین تکلیف شود",t.id]);
+    await client.query("commit");return res.status(202).json({status:"pending",refundId:refundOperationId,message:"درگاه بازپرداخت را انجام داده، اما تسویه فروشنده نیازمند تطبیق دستی است"});
+   }
+   payment=currentPayment;
+   if(payment.rows[0].provider_code==="credit_facility"){
+    if(!order.credit_facility_ref){await client.query("rollback");return res.status(409).json({error:"مرجع تسهیلات اعتبار خرید روی سفارش ثبت نشده است"});}
+    const facility=await client.query("select id,status from lendtech_facilities where id=$1 and tenant_ref=$2 for update",[order.credit_facility_ref,t.id]);
+    if(!facility.rowCount){await client.query("rollback");return res.status(404).json({error:"تسهیلات اعتباری سفارش پیدا نشد"});}
+    await client.query("update lendtech_facilities set available_amount=available_amount+$1,updated_at=now() where id=$2",[Number(payment.rows[0].amount),order.credit_facility_ref]);
+   }
+     for(const linked of settlementLink.rows){
+      if(!["pending","approved"].includes(linked.status))continue;
+      await client.query("delete from seller_settlement_items where tenant_id=$1 and settlement_id=$2 and order_id=$3",[t.id,linked.id,order.id]);
+      const totals=await client.query("select count(*)::int as item_count,coalesce(sum(si.gross_amount),0) as gross,coalesce(sum(si.commission_amount),0) as commission,coalesce(sum(si.net_amount),0) as net,count(distinct coalesce(nullif(upper(trim(o.currency)),''),'IRR'))::int as currency_count,min(coalesce(nullif(upper(trim(o.currency)),''),'IRR')) as single_currency from seller_settlement_items si join marketplace_orders o on o.id=si.order_id and o.tenant_id=si.tenant_id where si.tenant_id=$1 and si.settlement_id=$2",[t.id,linked.id]);
+      const nextNet=Number(totals.rows[0].net)+Number(linked.adjustment_amount||0);
+      const nextStatus=totals.rows[0].item_count===0&&Number(linked.adjustment_amount)===0?"reversed":linked.status;
+      await client.query("update seller_settlements set gross_amount=$3,commission_amount=$4,net_amount=$5,status=$6,currency=case when $7::int=1 then $8 else currency end,updated_at=now() where id=$1 and tenant_id=$2",[linked.id,t.id,totals.rows[0].gross,totals.rows[0].commission,nextNet,nextStatus,totals.rows[0].currency_count,totals.rows[0].single_currency]);
+      let payableAdjustment:any=null;
+      if(linked.status==="approved"&&linked.payable_id){
+       const payable=(await client.query("select id,original_amount,settled_amount,status from accounting_receivable_payables where id=$1 and tenant_id=$2 for update",[linked.payable_id,t.id])).rows[0];
+       if(!payable||Number(payable.settled_amount)>0||payable.status==="settled"||payable.status==="cancelled"){
+        throw new Error("بدهی مالی تسویه تأییدشده قابل اصلاح خودکار نیست؛ ابتدا مغایرت آن را بررسی کنید");
+       }
+       if(nextStatus==="reversed"||nextNet<=0){
+        await client.query("update accounting_receivable_payables set status='cancelled',updated_at=now() where id=$1 and tenant_id=$2 and settled_amount=0",[linked.payable_id,t.id]);
+        payableAdjustment={payableId:linked.payable_id,previousAmount:Number(payable.original_amount),status:"cancelled"};
+       }else{
+        const adjusted=await client.query("update accounting_receivable_payables set original_amount=$1,updated_at=now() where id=$2 and tenant_id=$3 and settled_amount=0 and status not in ('settled','cancelled') returning id",[nextNet,linked.payable_id,t.id]);
+        if(!adjusted.rowCount)throw new Error("بدهی مالی تسویه فروشنده هم‌زمان تغییر کرده است؛ عملیات بازپرداخت متوقف شد");
+        payableAdjustment={payableId:linked.payable_id,previousAmount:Number(payable.original_amount),newAmount:nextNet};
+       }
+      }
+      await client.query("insert into platform_audit_events(tenant_id,actor_user_id,action,entity_type,entity_id,after_data) values($1,$2,'settlement.order_removed_for_refund','seller_settlement',$3,$4)",[t.id,(req as any).user.id,linked.id,JSON.stringify({orderId:order.id,reason:"refund_before_payout",remainingOrders:totals.rows[0].item_count,previousSettlementStatus:linked.status,nextSettlementStatus:nextStatus,nextNet,payableAdjustment})]);
+     }
+   const rr=await client.query("update marketplace_refunds set status='refunded',provider_code=$2,provider_transaction_id=$3,provider_refund_transaction_id=$4,provider_payload=$5,last_attempt_at=now(),last_error=null,completed_at=now(),updated_at=now() where id=$1 and tenant_id=$6 and status='pending' returning *",[refundOperationId,refundProviderCode,payment.rows[0].provider_transaction_id||payment.rows[0].provider_ref,refundProviderTransactionId,JSON.stringify(refundProviderPayload),t.id]);
+   if(!rr.rowCount){await client.query("rollback");return res.status(409).json({error:"ثبت نهایی بازپرداخت انجام نشد؛ وضعیت برای تطبیق حفظ شد"});}
   await client.query("update marketplace_payments set status='refunded',updated_at=now() where id=$1 and tenant_id=$2 and status='paid'",[payment.rows[0].id,t.id]);
-  await client.query("update marketplace_orders set status='refunded',updated_at=now() where id=$1 and tenant_id=$2",[order.id,t.id]);
+   await client.query("update marketplace_orders set status='refunded',updated_at=now() where id=$1 and tenant_id=$2",[order.id,t.id]);
   const refundCarrierCost=Math.max(0,Number(order.delivery_quote_snapshot?.carrierCost||0));
   const refundCustomerShipping=Math.max(0,Number(order.shipping_amount||0));
   const refundLedgerLines:any[]=[
    {accountCode:"2101",accountName:"بستانکاران فروشندگان",accountType:"liability",debit:Number(order.seller_payable)},
    {accountCode:"4101",accountName:"درآمد کمیسیون",accountType:"revenue",debit:Number(order.commission_amount)}
   ];
+  // Exact reversal of the original payment journal: reverse carrier payable,
+  // shipping revenue, or excess-carrier expense instead of creating a new expense.
+  if(refundCarrierCost>0)refundLedgerLines.push({accountCode:"2201",accountName:"بستانکاران شرکت‌های حمل",accountType:"liability",debit:refundCarrierCost});
   if(refundCustomerShipping>refundCarrierCost)refundLedgerLines.push({accountCode:"4201",accountName:"درآمد خدمات حمل",accountType:"revenue",debit:refundCustomerShipping-refundCarrierCost});
-  if(refundCustomerShipping>0)refundLedgerLines.push({accountCode:"5202",accountName:"هزینه بازپرداخت وجه حمل به مشتری",accountType:"expense",debit:Math.min(refundCustomerShipping,refundCarrierCost)});
+  if(refundCarrierCost>refundCustomerShipping)refundLedgerLines.push({accountCode:"5201",accountName:"هزینه مازاد حمل سفارش",accountType:"expense",credit:refundCarrierCost-refundCustomerShipping});
   refundLedgerLines.push(payment.rows[0].provider_code==="credit_facility"
-   ? {accountCode:"1201",accountName:"مطالبات اعتباری مشتریان",accountType:"asset",credit:Number(order.total_amount)}
-   : {accountCode:"1101",accountName:"حساب پرداخت‌های پلتفرم",accountType:"asset",credit:Number(order.total_amount)});
+   ? {accountCode:"1201",accountName:"مطالبات اعتباری مشتریان",accountType:"asset",credit:Number(payment.rows[0].amount)}
+   : {accountCode:"1101",accountName:"حساب پرداخت‌های پلتفرم",accountType:"asset",credit:Number(payment.rows[0].amount)});
   await postLedgerEntry(client,{tenantId:t.id,entryNo:"REF-"+rr.rows[0].refund_no,sourceType:"marketplace_refund",sourceId:rr.rows[0].id,description:"معکوس‌سازی پرداخت سفارش "+order.order_no,createdBy:(req as any).user.id,currency:order.currency||"IRR",lines:refundLedgerLines});
   const paidSettlement=settlementLink.rows.find((x:any)=>x.status==="paid");
   if(paidSettlement&&Number(order.seller_payable)>0){
@@ -406,7 +481,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/refund",requireAuth,requirePerm
   await client.query("commit");
   await emitBusinessEvent({tenantId:t.id,eventKey:"payment.refunded",subjectType:"marketplace_order",subjectId:order.id,userId:(req as any).user.id,input:{orderId:order.id,refundId:rr.rows[0].id,amount:Number(rr.rows[0].amount)}});
   res.status(201).json({refund:rr.rows[0],order:{id:order.id,status:"refunded"}});
- }catch(e){await client.query("rollback");throw e;}finally{client.release();}
+ }catch(e){if(client){try{await client.query("rollback");}catch{}}throw e;}finally{if(client)client.release();}
 }));
 
 checkoutRouter.post("/api/marketplace/orders/:id/cancel",requireAuth,asyncHandler(async(req,res)=>{
@@ -421,7 +496,7 @@ checkoutRouter.post("/api/marketplace/orders/:id/cancel",requireAuth,asyncHandle
   if(!cancellationReason){await client.query("rollback");return res.status(400).json({error:"علت لغو سفارش الزامی است"});}
   if(["paid","processing","shipped","delivered","returned","cancelled","refunded"].includes(o.rows[0].status)){await client.query("rollback");return res.status(409).json({error:"این سفارش باید از مسیر بازگشت وجه یا چرخه مجاز مدیریت شود"});}
   if(["pending","confirmed"].includes(o.rows[0].status)){
-   const items=await client.query("select * from marketplace_order_items where order_id=$1",[o.rows[0].id]);
+   const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[t.id,o.rows[0].id]);
    for(const item of items.rows)await client.query("update product_inventory set reserved_quantity=greatest(0,reserved_quantity-$1),updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4",[item.quantity,t.id,item.product_id,o.rows[0].store_id]);
   }
   await client.query("update marketplace_orders set status='cancelled',cancelled_at=now(),updated_at=now(),cancellation_reason=$2 where id=$1 and tenant_id=$3",[o.rows[0].id,cancellationReason,t.id]);

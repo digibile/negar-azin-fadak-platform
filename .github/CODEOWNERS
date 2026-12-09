@@ -9,3 +9,9 @@ apps/web/app/admin/AdminSidebar.tsx @digibile
 apps/web/app/modules/page.tsx @digibile
 database/migrations/* @digibile
 .github/workflows/* @digibile
+
+# Canonical structure and architecture governance
+README.md @digibile
+docs/architecture/BOOK-2026.md @digibile
+scripts/verify-project-structure.mjs @digibile
+packages/** @digibile

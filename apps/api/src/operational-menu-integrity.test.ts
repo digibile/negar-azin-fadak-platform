@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {query} from "./db.js";
+import {readFileSync} from "node:fs";
+import {dirname,join} from "node:path";
+import {fileURLToPath} from "node:url";
+
+const directory=dirname(fileURLToPath(import.meta.url));
+const menuRouter=readFileSync(join(directory,"dynamic-menu.ts"),"utf8");
 
 const codes=["governance","identity","master-data","customer-360","smart-calendar","business-rules","sla","accounting-finance","treasury-bank","wallet-ledger","credit-facilities","12-credit-applications","13-loan-contracts","14-installment-schedules","15-installment-collections","16-collateral-guarantees","17-digital-binder","18-identity-verification","19-credit-scoring","20-credit-decisions","21-credit-committee","22-credit-disbursement","23-loan-settlement","24-loan-ledger","25-loan-refunds","26-loan-closure","27-loan-delinquency","28-collection-workflow","29-loan-restructuring","30-loan-relief","31-loan-legal-cases","32-form-builder","33-menu-builder","34-page-builder","35-page-block-editor","36-page-templates","37-frontend-sections","38-navigation-rules","39-frontend-notifications","40-notification-templates","41-documentation","42-document-approvals","43-document-versions","44-document-search","45-document-retention","46-document-distribution","47-document-access-log","48-document-audit-reports","49-document-compliance","50-document-governance"];
 
@@ -160,4 +166,69 @@ test("frontend management panel 17 has its dedicated real runtime contract",asyn
  assert.equal(fields.length,13,"frontend management must expose all 13 section fields");
  const actions=(await query(`select action_code from module_actions where module_id=(select id from platform_modules where code='17-frontend-management') and is_active=true and action_code=any($1)`,[["read","write","delete"]])).rows;
  assert.equal(actions.length,3,"frontend management must expose read/write/delete actions");
+});
+
+test("all 20 panels serve 148 canonical navigation entries from the database tree",async()=>{
+ const panelKeys=["01-dashboard","02-organizations","03-users-access","04-customers-360","05-smart-calendar","06-business-rules","07-sla","08-accounting-finance","09-commerce-stores","10-domains","11-merchants","12-sellers","13-payments-settlement","14-form-builder","15-menu-builder","16-page-builder","17-frontend-management","18-notifications","19-documents-governance","20-system-settings"];
+ const roots=(await query("select menu_key,permission from menu_items where menu_key=any($1) and parent_id is null and is_active=true",[panelKeys])).rows;
+ assert.equal(roots.length,20,"all canonical panel roots must be active");
+ const children=(await query(`select c.menu_key,c.title,c.path,c.permission,p.menu_key as parent_key,p.permission as parent_permission
+  from menu_items c join menu_items p on p.id=c.parent_id
+  where c.menu_key like 'panel-%' and c.is_active=true and p.menu_key=any($1)
+  order by p.sort_order,c.sort_order,c.id`,[panelKeys])).rows;
+ assert.equal(children.length,148,"all 148 functional child routes must be persisted in menu_items");
+ for(const child of children){
+  assert.ok(child.title.trim(),`empty menu title: ${child.menu_key}`);
+  assert.ok(child.path.startsWith("/"),`menu route must be an internal path: ${child.menu_key}`);
+  assert.ok(typeof child.permission==="string"&&/^modules:[a-z0-9-]+:read$/.test(child.permission),`child must declare a valid read permission: ${child.menu_key}`);
+ }
+ const routeByKey=new Map(children.map((child:any)=>[child.menu_key,child.path]));
+ const expectedTabs:Record<string,string>={
+  "panel-05-child-01":"/modules/?code=05-smart-calendar&tab=smart-calendar-1",
+  "panel-05-child-02":"/modules/?code=05-smart-calendar&tab=smart-calendar-3",
+  "panel-05-child-03":"/modules/?code=05-smart-calendar&tab=smart-calendar-2",
+  "panel-05-child-04":"/modules/?code=05-smart-calendar&tab=smart-calendar-4",
+  "panel-05-child-05":"/modules/?code=05-smart-calendar&tab=smart-calendar-5",
+  "panel-06-child-01":"/modules/?code=06-business-rules&tab=business-rules-1",
+  "panel-06-child-02":"/modules/?code=06-business-rules&tab=business-rules-2",
+  "panel-06-child-03":"/modules/?code=06-business-rules&tab=business-rules-3",
+  "panel-06-child-04":"/modules/?code=06-business-rules&tab=business-rules-4",
+  "panel-06-child-05":"/modules/?code=06-business-rules&tab=business-rules-5",
+  "panel-07-child-01":"/modules/?code=07-sla&tab=sla-1",
+  "panel-07-child-02":"/modules/?code=07-sla&tab=sla-2",
+  "panel-07-child-03":"/modules/?code=07-sla&tab=sla-3",
+  "panel-07-child-04":"/modules/?code=07-sla&tab=sla-5",
+  "panel-07-child-05":"/modules/?code=07-sla&tab=sla-4",
+  "panel-08-child-03":"/modules/?code=08-accounting-finance&tab=reports",
+  "panel-08-child-18":"/modules/?code=49-reconciliation&tab=reconciliation",
+  "panel-08-child-19":"/modules/?code=08-accounting-finance&tab=centers"
+ };
+ for(const [key,route] of Object.entries(expectedTabs))assert.equal(routeByKey.get(key),route,`menu destination must open its own implemented workspace tab: ${key}`);
+ const missingRolePermissions=(await query(`select r.role,p.permission
+  from (values ('manager'),('viewer')) as r(role)
+  cross join (
+   select distinct c.permission
+   from menu_items c join menu_items p on p.id=c.parent_id
+   where c.menu_key like 'panel-%' and c.is_active=true and p.menu_key=any($1)
+  ) as p
+  left join role_permissions rp on rp.role=r.role and rp.permission=p.permission
+  where rp.permission is null`,[panelKeys])).rows;
+ assert.equal(missingRolePermissions.length,0,"manager and viewer roles must be able to see every permission-scoped canonical submenu");
+ const counts=new Map<string,number>();
+ for(const child of children)counts.set(child.parent_key,(counts.get(child.parent_key)||0)+1);
+ for(const key of panelKeys)assert.ok((counts.get(key)||0)>0,`panel has no persisted navigation children: ${key}`);
+ const visibleChildren=(await query(`select c.menu_key
+  from menu_items c
+  join menu_items p on p.id=c.parent_id
+  left join menu_item_panels mip on mip.menu_item_id=c.id and mip.panel_code='admin'
+  where p.menu_key=any($1) and c.is_active=true
+    and (mip.menu_item_id is null or mip.is_visible=true)
+    and c.menu_key like 'panel-%'`,[panelKeys])).rows;
+ assert.equal(visibleChildren.length,148,"the admin menu must expose exactly the 148 canonical children, with no legacy duplicates");
+ assert.equal(new Set(visibleChildren.map((x:any)=>x.menu_key)).size,148,"visible canonical menu keys must be unique");
+ assert.ok(visibleChildren.every((x:any)=>String(x.menu_key).startsWith("panel-")),"legacy menu records must not leak into the canonical panel tree");
+ assert.ok(menuRouter.includes("mi.menu_key like \'panel-%\'"),"menu-tree API must return only canonical panel children, not legacy child records");
+ const hidden=(await query(`select count(*)::int as n from menu_items m join menu_item_panels p on p.menu_item_id=m.id
+  where m.menu_key=any($1) and p.panel_code='admin' and p.is_visible=false`,[nestedMenuKeys])).rows[0].n;
+ assert.equal(hidden,30,"30 operational module records must not duplicate the 148 functional links in the admin menu");
 });

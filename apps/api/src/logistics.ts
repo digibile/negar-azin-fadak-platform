@@ -14,6 +14,11 @@ async function can(req:any,permission:string){
   const r=await query("select 1 from role_permissions where role=$1 and permission=$2",[req.user?.role,permission]);
   return Boolean(r.rowCount);
 }
+async function canLogistics(req:any,action:"read"|"write"){return await can(req,"modules:48-shipping-delivery:"+action)||await can(req,"modules:12-logistics-supply:"+action);}
+const requireLogisticsPermission=(action:"read"|"write")=>asyncHandler(async(req,res,next)=>{
+  if(!(await canLogistics(req,action)))return fail(res,403,"دسترسی لازم برای عملیات حمل و تحویل وجود ندارد");
+  next();
+});
 async function audit(tenantId:string,entityType:string,entityId:string,eventType:string,fromStatus:string|null,toStatus:string|null,userId:string,reason?:string){
   await query(
     "insert into logistics_events(tenant_id,entity_type,entity_id,event_type,from_status,to_status,actor_user_id,reason) values($1,$2,$3,$4,$5,$6,$7,$8)",
@@ -36,14 +41,14 @@ logisticsRouter.get("/api/logistics/plans",requireAuth,asyncHandler(async(req,re
   const t=await tenantOf(req); if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   res.json((await query("select * from logistics_supply_plans where tenant_id=$1 order by created_at desc",[t.id])).rows);
 }));
-logisticsRouter.post("/api/logistics/plans",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/plans",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.planNo)return fail(res,400,"شماره برنامه الزامی است");
   const r=await query("insert into logistics_supply_plans(tenant_id,plan_no,planned_date,notes,created_by) values($1,$2,$3,$4,$5) returning *",[t.id,b.planNo,b.plannedDate||null,b.notes||null,(req as any).user.id]);
   await audit(t.id,"supply_plan",r.rows[0].id,"created",null,r.rows[0].status,(req as any).user.id);
   res.status(201).json(r.rows[0]);
 }));
-logisticsRouter.patch("/api/logistics/plans/:id/status",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.patch("/api/logistics/plans/:id/status",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const p=(await query("select * from logistics_supply_plans where id=$1 and tenant_id=$2",[req.params.id,t.id])).rows[0];
   if(!p)return fail(res,404,"برنامه پیدا نشد");
@@ -62,7 +67,7 @@ logisticsRouter.get("/api/logistics/orders",requireAuth,asyncHandler(async(req,r
   );
   res.json(r.rows);
 }));
-logisticsRouter.post("/api/logistics/orders",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/orders",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.orderNo||!b.origin||!b.destination)return fail(res,400,"شماره سفارش، مبدأ و مقصد الزامی است");
   if(b.planId){
@@ -77,7 +82,7 @@ logisticsRouter.post("/api/logistics/orders",requireAuth,requirePermission("modu
   await audit(t.id,"supply_order",r.rows[0].id,"created",null,r.rows[0].status,(req as any).user.id);
   res.status(201).json(r.rows[0]);
 }));
-logisticsRouter.patch("/api/logistics/orders/:id/status",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.patch("/api/logistics/orders/:id/status",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const o=(await query("select * from logistics_supply_orders where id=$1 and tenant_id=$2",[req.params.id,t.id])).rows[0];
   if(!o)return fail(res,404,"سفارش تأمین پیدا نشد");
@@ -92,7 +97,7 @@ logisticsRouter.get("/api/logistics/vehicles",requireAuth,asyncHandler(async(req
   const t=await tenantOf(req); if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   res.json((await query("select * from logistics_vehicles where tenant_id=$1 order by title",[t.id])).rows);
 }));
-logisticsRouter.post("/api/logistics/vehicles",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/vehicles",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.plateNo||!b.title)return fail(res,400,"پلاک و عنوان الزامی است");
   res.status(201).json((await query("insert into logistics_vehicles(tenant_id,plate_no,title,vehicle_type,capacity) values($1,$2,$3,$4,$5) returning *",[t.id,b.plateNo,b.title,b.vehicleType||null,Number(b.capacity||0)])).rows[0]);
@@ -101,7 +106,7 @@ logisticsRouter.get("/api/logistics/drivers",requireAuth,asyncHandler(async(req,
   const t=await tenantOf(req); if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   res.json((await query("select * from logistics_drivers where tenant_id=$1 order by name",[t.id])).rows);
 }));
-logisticsRouter.post("/api/logistics/drivers",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/drivers",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.name)return fail(res,400,"نام راننده الزامی است");
   res.status(201).json((await query("insert into logistics_drivers(tenant_id,name,mobile,license_no,license_expiry) values($1,$2,$3,$4,$5) returning *",[t.id,b.name,b.mobile||null,b.licenseNo||null,b.licenseExpiry||null])).rows[0]);
@@ -110,13 +115,13 @@ logisticsRouter.get("/api/logistics/routes",requireAuth,asyncHandler(async(req,r
   const t=await tenantOf(req); if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   res.json((await query("select * from logistics_routes where tenant_id=$1 order by name",[t.id])).rows);
 }));
-logisticsRouter.post("/api/logistics/routes",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/routes",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.code||!b.name||!b.origin||!b.destination)return fail(res,400,"اطلاعات مسیر کامل نیست");
   res.status(201).json((await query("insert into logistics_routes(tenant_id,code,name,origin,destination,distance_km) values($1,$2,$3,$4,$5,$6) returning *",[t.id,b.code,b.name,b.origin,b.destination,Number(b.distanceKm||0)])).rows[0]);
 }));
 
-logisticsRouter.post("/api/logistics/marketplace-orders/:orderId/shipments",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/marketplace-orders/:orderId/shipments",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.vehicleId||!b.driverId)return fail(res,400,"برای ثبت ارسال، ناوگان و راننده الزامی است");
   const c=await pool.connect();
@@ -185,7 +190,7 @@ logisticsRouter.get("/api/logistics/shipments",requireAuth,asyncHandler(async(re
   )).rows);
 }));
 
-logisticsRouter.post("/api/logistics/shipments",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/shipments",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{}; if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(!b.shipmentNo||!b.origin||!b.destination)return fail(res,400,"اطلاعات مرسوله کامل نیست");
   if(!b.vehicleId||!b.driverId)return fail(res,400,"برای ثبت حمل، ناوگان و راننده الزامی است");
@@ -354,12 +359,12 @@ logisticsRouter.patch("/api/logistics/drivers/:id/status",requireAuth,asyncHandl
 
 
 
-logisticsRouter.get("/api/logistics/marketplace-delivery-quotes",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.get("/api/logistics/marketplace-delivery-quotes",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req);if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const rows=await query("select q.*,o.order_no,o.status as order_status,o.currency,o.total_amount,o.shipping_address,dm.title as delivery_method_title from marketplace_delivery_quotes q join marketplace_orders o on o.id=q.order_id and o.tenant_id=q.tenant_id left join commerce_delivery_methods dm on dm.id=o.delivery_method_id where q.tenant_id=$1 order by q.created_at desc limit 250",[t.id]);
   res.json(rows.rows);
 }));
-logisticsRouter.post("/api/logistics/marketplace-orders/:orderId/delivery-quotes",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/marketplace-orders/:orderId/delivery-quotes",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{};if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const carrierCost=Number(b.carrierCost),customerCharge=Number(b.customerCharge);
   const minDays=b.estimatedBusinessDaysMin==null?null:Number(b.estimatedBusinessDaysMin),maxDays=b.estimatedBusinessDaysMax==null?null:Number(b.estimatedBusinessDaysMax);
@@ -394,7 +399,7 @@ logisticsRouter.post("/api/logistics/marketplace-orders/:orderId/delivery-quotes
 }));
 
 
-logisticsRouter.get("/api/logistics/carrier-invoices",requireAuth,requirePermission("modules:12-logistics-supply:read"),asyncHandler(async(req,res)=>{
+logisticsRouter.get("/api/logistics/carrier-invoices",requireAuth,requireLogisticsPermission("read"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req);if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const [invoices,candidates,suppliers,bankAccounts,summary]=await Promise.all([
     query("select i.*,s.shipment_no,o.order_no,p.title supplier_name,r.status payable_status,r.id payable_id,r.original_amount payable_amount,r.settled_amount payable_settled_amount,coalesce((select json_agg(json_build_object('id',rs.id,'amount',rs.amount,'currency',rs.currency,'payment_date',rs.payment_date,'reference_no',rs.reference_no,'ledger_entry_id',rs.ledger_entry_id) order by rs.payment_date desc,rs.created_at desc) from accounting_rp_settlements rs where rs.tenant_id=i.tenant_id and rs.receivable_payable_id=r.id),'[]'::json) payment_history from logistics_carrier_invoices i join logistics_shipments s on s.id=i.shipment_id and s.tenant_id=i.tenant_id join marketplace_orders o on o.id=i.order_id and o.tenant_id=i.tenant_id left join accounting_parties p on p.id=i.party_id and p.tenant_id=i.tenant_id left join accounting_receivable_payables r on r.id=i.payable_id and r.tenant_id=i.tenant_id where i.tenant_id=$1 order by i.created_at desc limit 300",[t.id]),
@@ -406,7 +411,7 @@ logisticsRouter.get("/api/logistics/carrier-invoices",requireAuth,requirePermiss
   res.json({items:invoices.rows,candidates:candidates.rows,suppliers:suppliers.rows,bankAccounts:bankAccounts.rows,summary:summary.rows});
 }));
 
-logisticsRouter.post("/api/logistics/carrier-invoices",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/carrier-invoices",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{};if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const shipmentId=String(b.shipmentId||"").trim();
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(shipmentId))return fail(res,400,"شناسه مرسوله معتبر نیست");
@@ -438,7 +443,7 @@ logisticsRouter.post("/api/logistics/carrier-invoices",requireAuth,requirePermis
   }finally{c.release();}
 }));
 
-logisticsRouter.post("/api/logistics/carrier-invoices/:id/approve",requireAuth,requirePermission("modules:12-logistics-supply:write"),requirePermission("accounting-finance.write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/carrier-invoices/:id/approve",requireAuth,requireLogisticsPermission("write"),requirePermission("accounting-finance.write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{};if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const partyId=String(b.partyId||"").trim();
   const resolutionNote=String(b.resolutionNote||"").trim().slice(0,1000);
@@ -484,7 +489,7 @@ logisticsRouter.post("/api/logistics/carrier-invoices/:id/approve",requireAuth,r
 }));
 
 
-logisticsRouter.post("/api/logistics/carrier-invoices/:id/pay",requireAuth,requirePermission("modules:12-logistics-supply:write"),requirePermission("accounting-finance.write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/carrier-invoices/:id/pay",requireAuth,requireLogisticsPermission("write"),requirePermission("accounting-finance.write"),asyncHandler(async(req,res)=>{
  const t=await tenantOf(req),b=req.body||{};if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
  const bankAccountId=String(b.bankAccountId||"").trim(),referenceNo=String(b.referenceNo||"").trim().slice(0,120),idempotencyKey=String(b.idempotencyKey||"").trim().slice(0,160);
  const paymentDate=String(b.paymentDate||new Date().toISOString().slice(0,10)),amount=Number(b.amount);
@@ -522,7 +527,7 @@ logisticsRouter.get("/api/logistics/delivery-methods",requireAuth,asyncHandler(a
   const rows=await query("select id,code,title,carrier_type,business_days_min,business_days_max,cutoff_hour_local,cost,currency,enabled,rules,created_at from commerce_delivery_methods where tenant_id=$1 order by enabled desc,title",[t.id]);
   res.json(rows.rows);
 }));
-logisticsRouter.post("/api/logistics/delivery-methods",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.post("/api/logistics/delivery-methods",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req),b=req.body||{};if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const code=String(b.code||"").trim().toLowerCase().replace(/[^a-z0-9_-]/g,"").slice(0,60);
   const title=String(b.title||"").trim().slice(0,120);
@@ -540,7 +545,7 @@ logisticsRouter.post("/api/logistics/delivery-methods",requireAuth,requirePermis
     res.status(201).json(row.rows[0]);
   }catch(e:any){if(e?.code==="23505")return fail(res,409,"شناسه این روش ارسال قبلاً ثبت شده است");throw e;}
 }));
-logisticsRouter.patch("/api/logistics/delivery-methods/:id/enabled",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.patch("/api/logistics/delivery-methods/:id/enabled",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req);if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   if(typeof req.body?.enabled!=="boolean")return fail(res,400,"وضعیت فعال یا غیرفعال باید مشخص باشد");
   const row=await query("update commerce_delivery_methods set enabled=$1 where id=$2 and tenant_id=$3 returning id,code,title,carrier_type,business_days_min,business_days_max,cutoff_hour_local,cost,currency,enabled",[req.body.enabled,req.params.id,t.id]);
@@ -556,7 +561,7 @@ logisticsRouter.get("/api/logistics/delivery-methods/:id/products",requireAuth,a
   const rows=await query("select p.id,p.sku,p.title,coalesce(r.enabled,false) as enabled from products p left join product_delivery_rules r on r.product_id=p.id and r.delivery_method_id=$1 and r.tenant_id=$2 where p.tenant_id=$2 order by p.title",[req.params.id,t.id]);
   res.json(rows.rows);
 }));
-logisticsRouter.put("/api/logistics/delivery-methods/:id/products",requireAuth,requirePermission("modules:12-logistics-supply:write"),asyncHandler(async(req,res)=>{
+logisticsRouter.put("/api/logistics/delivery-methods/:id/products",requireAuth,requireLogisticsPermission("write"),asyncHandler(async(req,res)=>{
   const t=await tenantOf(req);if(!t)return fail(res,403,"سازمان معتبر پیدا نشد");
   const ids=req.body?.productIds;
   if(!Array.isArray(ids)||ids.length>1000||ids.some((id:any)=>typeof id!=="string"||!id.trim()))return fail(res,400,"فهرست کالاهای انتخاب‌شده معتبر نیست");

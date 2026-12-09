@@ -348,7 +348,7 @@ domainMarketplaceRouter.patch("/api/marketplace/returns/:id/status",requireAuth,
   const order=(await client.query("select * from marketplace_orders where id=$1 and tenant_id=$2 for update",[r.order_id,ctx.id])).rows[0];
   if(!order){await client.query("rollback");return res.status(404).json({error:"سفارش مرجوعی پیدا نشد"});}
   if(next==="accepted"){
-   const items=await client.query("select * from marketplace_order_items where order_id=$1",[order.id]);
+   const items=await client.query("select * from marketplace_order_items where tenant_id=$1 and order_id=$2",[ctx.id,order.id]);
    for(const item of items.rows){
     const stock=await client.query("update product_inventory set quantity=quantity+$1,updated_at=now() where tenant_id=$2 and product_id=$3 and store_id=$4 returning product_id",[item.quantity,ctx.id,item.product_id,order.store_id]);
     if(!stock.rowCount){await client.query("rollback");return res.status(409).json({error:"رکورد موجودی فروشگاه برای کالای مرجوعی پیدا نشد"});}

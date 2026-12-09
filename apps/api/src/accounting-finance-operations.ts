@@ -149,7 +149,7 @@ router.get("/api/accounting-finance/bank-reconciliations/:id/workspace",requireA
   query("select tx.*,m.id reconciliation_match_id,exists(select 1 from accounting_bank_reconciliation_matches used_tx where used_tx.tenant_id=tx.tenant_id and used_tx.treasury_transaction_id=tx.id) already_reconciled,coalesce(candidates.items,'[]'::json) candidate_lines from treasury_bank_transactions tx left join accounting_bank_reconciliation_matches m on m.tenant_id=tx.tenant_id and m.treasury_transaction_id=tx.id and m.reconciliation_id=$5 left join lateral (select json_agg(json_build_object('id',dl.id,'document_no',d.document_no,'document_date',d.document_date,'description',coalesce(dl.description,d.description),'debit',dl.debit,'credit',dl.credit) order by d.document_date desc) items from accounting_document_lines dl join accounting_documents d on d.id=dl.document_id and d.tenant_id=$1 where dl.account_id=$2 and d.status='posted' and d.document_date<=$3 and abs(case when tx.direction='credit' then dl.debit else dl.credit end-tx.amount)<0.005 and case when tx.direction='credit' then dl.credit=0 and dl.debit>0 else dl.debit=0 and dl.credit>0 end and not exists(select 1 from accounting_bank_reconciliation_matches used where used.tenant_id=$1 and used.accounting_document_line_id=dl.id)) candidates on true where tx.tenant_id=$1 and tx.bank_account_id=$4 and tx.transaction_date<=$3 order by tx.transaction_date,tx.created_at",[t.id,x.ledger_account_id,x.statement_date,x.treasury_bank_account_id,x.id]),
   query("select m.*,tx.transaction_date,tx.reference_no,tx.description transaction_description,tx.direction,tx.amount transaction_amount,d.document_no,d.document_date,dl.description line_description,dl.debit,dl.credit from accounting_bank_reconciliation_matches m join treasury_bank_transactions tx on tx.id=m.treasury_transaction_id and tx.tenant_id=m.tenant_id join accounting_document_lines dl on dl.id=m.accounting_document_line_id join accounting_documents d on d.id=dl.document_id where m.tenant_id=$1 and m.reconciliation_id=$2 order by tx.transaction_date",[t.id,x.id])
  ]);
- res.json({reconciliation:x,transactions:transactions.rows,matches:matches.rows,summary:{transactionCount:transactions.rowCount,matchedCount:matches.rowCount,unmatchedCount:transactions.rows.filter((v:any)=>!matches.rows.some((m:any)=>m.treasury_transaction_id===v.id)).length}});
+ res.json({reconciliation:x,transactions:transactions.rows,matches:matches.rows,summary:{transactionCount:transactions.rowCount,matchedCount:matches.rowCount,unmatchedCount:transactions.rows.filter((v:any)=>v.reconciliation_status!=="ignored"&&!matches.rows.some((m:any)=>m.treasury_transaction_id===v.id)).length}});
 });
 
 router.post("/api/accounting-finance/bank-reconciliations/:id/matches",requireAuth,requirePermission("accounting-finance.write"),async(req,res)=>{
@@ -164,6 +164,7 @@ router.post("/api/accounting-finance/bank-reconciliations/:id/matches",requireAu
   if(!["draft","in_review"].includes(rec.status)){await client.query("rollback");return deny(res,409,"صورت‌مغایرت قفل شده و قابل تغییر نیست");}
   const tx=(await client.query("select * from treasury_bank_transactions where id=$1 and tenant_id=$2 and bank_account_id=$3 and transaction_date<=$4 for update",[transactionId,t.id,rec.treasury_bank_account_id,rec.statement_date])).rows[0];
   if(!tx){await client.query("rollback");return deny(res,404,"گردش بانکی در این صورت‌مغایرت وجود ندارد");}
+   if(tx.reconciliation_status==="ignored"){await client.query("rollback");return deny(res,409,"گردش بانکی نادیده‌گرفته‌شده قابل تطبیق نیست؛ ابتدا وضعیت آن را اصلاح کنید");}
   const line=(await client.query("select dl.*,d.document_date,d.status document_status from accounting_document_lines dl join accounting_documents d on d.id=dl.document_id and d.tenant_id=$1 where dl.id=$2 and dl.account_id=$3 and d.status='posted' and d.document_date<=$4 for update of dl,d",[t.id,lineId,rec.ledger_account_id,rec.statement_date])).rows[0];
   if(!line){await client.query("rollback");return deny(res,409,"ردیف سند قطعی به حساب بانکی متصل تعلق ندارد");}
   const expected=tx.direction==="credit"?Number(line.debit):Number(line.credit);
@@ -171,6 +172,7 @@ router.post("/api/accounting-finance/bank-reconciliations/:id/matches",requireAu
   if(opposite!==0||expected<=0||Math.abs(expected-Number(tx.amount))>0.005){await client.query("rollback");return deny(res,409,"مبلغ یا جهت گردش بانکی با ردیف سند یکسان نیست");}
   const inserted=await client.query("insert into accounting_bank_reconciliation_matches(tenant_id,reconciliation_id,treasury_transaction_id,accounting_document_line_id,matched_amount,created_by) values($1,$2,$3,$4,$5,$6) on conflict do nothing returning *",[t.id,rec.id,tx.id,line.id,Number(tx.amount),actor(req)]);
   if(!inserted.rowCount){await client.query("rollback");return deny(res,409,"این گردش بانکی یا ردیف سند قبلاً در صورت‌مغایرت دیگری تطبیق داده شده است");}
+   await client.query("update treasury_bank_transactions set reconciliation_status='matched' where id=$1 and tenant_id=$2",[tx.id,t.id]);
   await client.query("update accounting_bank_reconciliations set status='in_review',updated_at=now() where id=$1 and tenant_id=$2",[rec.id,t.id]);
   await client.query("insert into accounting_finance_audit(tenant_id,entity_type,entity_id,action,actor_user_id,after_data) values($1,'bank_reconciliation_match',$2,'match',$3,$4)",[t.id,inserted.rows[0].id,actor(req),JSON.stringify({reconciliationId:rec.id,treasuryTransactionId:tx.id,accountingDocumentLineId:line.id,amount:tx.amount})]);
   await client.query("commit");res.status(201).json(inserted.rows[0]);
@@ -180,13 +182,22 @@ router.post("/api/accounting-finance/bank-reconciliations/:id/matches",requireAu
 router.patch("/api/accounting-finance/bank-reconciliations/:id/status",requireAuth,requirePermission("accounting-finance.write"),async(req,res)=>{
  const t=await tenantOf(req);if(!t)return deny(res,403,"سازمان معتبر پیدا نشد");const s=req.body?.status;
  if(!["draft","in_review","reconciled","approved"].includes(s))return deny(res,400,"وضعیت مغایرت نامعتبر است");
- const old=await query("select * from accounting_bank_reconciliations where id=$1 and tenant_id=$2",[idOf(req,"id"),t.id]);if(!old.rowCount)return deny(res,404,"مغایرت پیدا نشد");
- if(old.rows[0].status==="approved"&&s!=="approved")return deny(res,409,"صورت‌مغایرت تأییدشده قابل بازگشت یا ویرایش مستقیم نیست");
- if(s==="approved"&&old.rows[0].status!=="reconciled")return deny(res,409,"تأیید نهایی فقط پس از تطبیق کامل مجاز است");
- if(s==="reconciled"&&Math.abs(Number(old.rows[0].difference))>0.005)return deny(res,409,"تا رفع اختلاف مانده بانک و دفترکل، وضعیت تطبیق‌شده مجاز نیست");
- if(s==="reconciled"&&old.rows[0].treasury_bank_account_id){const pending=await query("select count(*)::int count from treasury_bank_transactions tx where tx.tenant_id=$1 and tx.bank_account_id=$2 and tx.transaction_date<=$3 and not exists(select 1 from accounting_bank_reconciliation_matches m where m.tenant_id=tx.tenant_id and m.treasury_transaction_id=tx.id)",[t.id,old.rows[0].treasury_bank_account_id,old.rows[0].statement_date]);if(Number(pending.rows[0].count)>0)return deny(res,409,"تا تعیین تکلیف تمام گردش‌های صورت‌حساب، امکان نهایی‌سازی وجود ندارد");}
- const r=await query("update accounting_bank_reconciliations set status=$1,reconciled_by=case when $1 in ('reconciled','approved') then $2 else reconciled_by end,reconciled_at=case when $1 in ('reconciled','approved') then now() else reconciled_at end,updated_at=now() where id=$3 and tenant_id=$4 returning *",[s,actor(req),idOf(req,"id"),t.id]);
- await audit(t.id,actor(req),"bank_reconciliation",idOf(req,"id"),"status",old.rows[0],r.rows[0]);res.json(r.rows[0]);
+ const client=await pool.connect();
+ try{
+  await client.query("begin");
+  const old=await client.query("select * from accounting_bank_reconciliations where id=$1 and tenant_id=$2 for update",[idOf(req,"id"),t.id]);
+  if(!old.rowCount){await client.query("rollback");return deny(res,404,"مغایرت پیدا نشد");}
+  const current=old.rows[0];
+  if(current.status==="approved"&&s!=="approved"){await client.query("rollback");return deny(res,409,"صورت‌مغایرت تأییدشده قابل بازگشت یا ویرایش مستقیم نیست");}
+  if(s==="approved"&&current.status!=="reconciled"){await client.query("rollback");return deny(res,409,"تأیید نهایی فقط پس از تطبیق کامل مجاز است");}
+  if(s==="reconciled"&&Math.abs(Number(current.difference))>0.005){await client.query("rollback");return deny(res,409,"تا رفع اختلاف مانده بانک و دفترکل، وضعیت تطبیق‌شده مجاز نیست");}
+  if(s==="reconciled"&&current.treasury_bank_account_id){
+   const pending=await client.query("select count(*)::int count from treasury_bank_transactions tx where tx.tenant_id=$1 and tx.bank_account_id=$2 and tx.transaction_date<=$3 and tx.reconciliation_status<>'ignored' and not exists(select 1 from accounting_bank_reconciliation_matches m where m.tenant_id=tx.tenant_id and m.treasury_transaction_id=tx.id)",[t.id,current.treasury_bank_account_id,current.statement_date]);
+   if(Number(pending.rows[0].count)>0){await client.query("rollback");return deny(res,409,"تا تعیین تکلیف تمام گردش‌های صورت‌حساب، امکان نهایی‌سازی وجود ندارد");}
+  }
+  const updated=await client.query("update accounting_bank_reconciliations set status=$1,reconciled_by=case when $1 in ('reconciled','approved') then $2 else reconciled_by end,reconciled_at=case when $1 in ('reconciled','approved') then now() else reconciled_at end,updated_at=now() where id=$3 and tenant_id=$4 returning *",[s,actor(req),idOf(req,"id"),t.id]);
+  await client.query("insert into accounting_finance_audit(tenant_id,entity_type,entity_id,action,actor_user_id,before_data,after_data) values($1,'bank_reconciliation',$2,'status',$3,$4,$5)",[t.id,idOf(req,"id"),actor(req),JSON.stringify(current),JSON.stringify(updated.rows[0])]);
+  await client.query("commit");res.json(updated.rows[0]);
+ }catch(e){try{await client.query("rollback");}catch{}throw e;}finally{client.release();}
 });
-
 export {router as accountingFinanceOperationsRouter};

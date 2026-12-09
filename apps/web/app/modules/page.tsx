@@ -186,8 +186,8 @@ const operationalModuleCodes = [
 "24-production","25-costing","27-receivables","28-payables","30-projects-cost-centers","31-fixed-assets",
     "32-tax-e-invoicing","33-budget-financial-control","34-financial-commitments","35-credit-financing","36-loans",
     "39-human-resources","40-ai-finance","41-ai-documents-ocr","42-audit-internal-control","43-communication-hub",
-    "44-marketing-content","45-search-analytics","46-unified-applications","47-contracts-legal","48-shipping-delivery",
-    "49-reconciliation","50-release-health"
+    "44-marketing-content","45-search-analytics","46-unified-applications","47-contracts-legal",
+    "50-release-health"
 ];
 const canonicalLandingCodes = ["10-domains","11-merchants","12-sellers","13-payments-settlement"];
 const MODULE_ROUTE_REGISTRY: Record<string, (context: ModuleRouteContext) => React.ReactNode> = {
@@ -219,6 +219,8 @@ const MODULE_ROUTE_REGISTRY: Record<string, (context: ModuleRouteContext) => Rea
   "21-purchasing-supply": () => <PurchasingSupplyWorkspace />,
   "22-sales-revenue": () => <SalesWorkspace />,
   "23-inventory-warehouse": () => <InventoryWarehouseWorkspace />,
+  "48-shipping-delivery": () => <LogisticsWorkspace />,
+  "49-reconciliation": () => <AccountingFinanceWorkspace />,
   "12-logistics-supply": () => <LogisticsWorkspace />,
   "26-treasury-bank": () => <TreasuryBankWorkspace />,
   "29-wallet-ledger": () => <WalletLedgerWorkspace />,
